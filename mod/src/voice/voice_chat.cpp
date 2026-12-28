@@ -331,7 +331,7 @@ void VoiceChat::PlaybackLoop() {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
             continue;
         }
-        UINT32 framesToWrite = (std::min)<UINT32>(available, outRate / 50); // <= 20 ms chunk
+        UINT32 framesToWrite = std::min<UINT32>(available, outRate / 50); // <= 20 ms chunk
 
         BYTE* outBuf = nullptr;
         if (FAILED(renderClient->GetBuffer(framesToWrite, &outBuf)) || !outBuf) {

@@ -73,6 +73,7 @@ set_target_properties(megabonk_coop PROPERTIES
 
 target_include_directories(megabonk_coop PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/mod/src
+    ${minhook_SOURCE_DIR}/include
 )
 
 target_compile_definitions(megabonk_coop PRIVATE
