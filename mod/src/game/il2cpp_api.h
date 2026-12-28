@@ -44,6 +44,26 @@ struct UnityColor {
     float a = 1.0f;
 };
 
+struct Vec2 {
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+struct SavedRectLayout {
+    bool valid = false;
+    Il2CppObject* origParent = nullptr;
+    Vec2 anchorMin{};
+    Vec2 anchorMax{};
+    Vec2 offsetMin{};
+    Vec2 offsetMax{};
+    bool hasGrid = false;
+    Vec2 cellSize{};
+    Vec2 spacing{};
+    int32_t constraint = 0;
+    int32_t constraintCount = 1;
+    int32_t childAlignment = 0;
+};
+
 struct Api {
     using FnDomainGet               = Il2CppDomain* (*)();
     using FnDomainGetAssemblies     = const Il2CppAssembly** (*)(const Il2CppDomain*, size_t*);
@@ -166,5 +186,9 @@ bool GetLightColorAndIntensity(Il2CppObject* lightComp, UnityColor& outColor, fl
 void SetLightColorAndIntensity(Il2CppObject* lightComp, const UnityColor& color, float intensity);
 bool CameraWorldToScreenPoint(Il2CppObject* camera, const Vec3& worldPos, Vec3& outScreen);
 bool CameraWorldToViewportPoint(Il2CppObject* camera, const Vec3& worldPos, Vec3& outViewport);
+
+// Native RectTransform & GridLayoutGroup docking (for moving Megabonk's real CharacterMenu row to bottom)
+bool DockGridAsBottomSingleRow(Il2CppObject* gridGo, Il2CppObject* targetCanvasTf, SavedRectLayout& outSaved);
+void RestoreDockedGrid(Il2CppObject* gridGo, const SavedRectLayout& saved);
 
 } // namespace mbcoop::il2cpp

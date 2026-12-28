@@ -173,6 +173,7 @@ public:
     bool hooksInstalled = false;
     bool inMainMenu = true;          // True while on MainMenu
     bool in3DCampfireLobby = false;  // True while inside our 3D Megabonk Campfire Multiplayer Lobby
+    bool nativeCharRowDocked = false;// True when Megabonk's real CharacterMenu portraits are docked at bottom
     bool isGamePaused = false;       // True while PauseUi is open during a run
     bool pauseMapActive = false;     // True when player opens Pause Menu's Map tab
     bool fullMapOpen = false;        // True when Megabonk's existing FullMap is open

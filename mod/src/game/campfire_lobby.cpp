@@ -2,6 +2,7 @@
 #include "core/config.h"
 #include "core/coop_state.h"
 #include "core/logger.h"
+#include "game/megabonk_enums.h"
 #include "net/net_manager.h"
 
 #include <array>
@@ -20,6 +21,52 @@ static constexpr float kPi = 3.14159265359f;
 using il2cpp::Il2CppObject;
 using il2cpp::MethodInfo;
 using il2cpp::UnityColor;
+
+enum class CampfirePose : uint8_t {
+    Sitting = 0,       // Sitting on a campfire log, leaning warmly toward the fire
+    Eating = 1,        // Roasting & eating golden campfire food on a skewer
+    HeroGuard = 2,     // Standing tall beside a planted giant warhammer/blade (like reference knight!)
+    WarmingHands = 3   // Crouched slightly, leaning close to warm hands by the flames
+};
+
+CampfirePose GetPoseForCharacter(int32_t charId) {
+    using game::ECharacter;
+    switch (static_cast<ECharacter>(charId)) {
+        case ECharacter::Fox:
+        case ECharacter::Monke:
+        case ECharacter::Bush:
+        case ECharacter::Noelle:
+        case ECharacter::Birdo:
+            return CampfirePose::Sitting;
+
+        case ECharacter::Ogre:
+        case ECharacter::Amog:
+        case ECharacter::SirOofie:
+        case ECharacter::Bandit:
+        case ECharacter::Roberto:
+            return CampfirePose::Eating;
+
+        case ECharacter::Megachad:
+        case ECharacter::SirChadwell:
+        case ECharacter::Athena:
+        case ECharacter::Calcium:
+        case ECharacter::Vlad:
+            return CampfirePose::HeroGuard;
+
+        default:
+            return CampfirePose::WarmingHands;
+    }
+}
+
+const char* PoseLabel(CampfirePose p) {
+    switch (p) {
+        case CampfirePose::Sitting:      return "Sitting by fire";
+        case CampfirePose::Eating:       return "Roasting food";
+        case CampfirePose::HeroGuard:    return "At the ready";
+        case CampfirePose::WarmingHands: return "Warming up";
+        default: return "";
+    }
+}
 
 double NowSeconds() {
     using clock = std::chrono::steady_clock;
@@ -52,10 +99,19 @@ struct FlameProp {
     float speed = 6.0f;
 };
 
+struct SlotPoseProps {
+    CampfirePose builtPose = CampfirePose::HeroGuard;
+    bool built = false;
+    std::vector<Il2CppObject*> objects;
+    Il2CppObject* animatedProp = nullptr; // e.g. roasting skewer + food
+    Vec3 animPropBasePos{};
+    Vec3 animPropBaseEuler{};
+};
+
 struct CampfireSceneState {
     bool active = false;
 
-    // Saved original scene values so leaving restores Megabonk's Main Menu cleanly
+    // Saved original scene values
     Il2CppObject* sunLightComp = nullptr;
     UnityColor origSunColor{1.0f, 0.96f, 0.88f, 1.0f};
     float origSunIntensity = 1.0f;
@@ -66,6 +122,10 @@ struct CampfireSceneState {
     float origBaseYaw = 180.0f;
     bool savedBasePos = false;
 
+    // Native CharacterMenu grid docked into single bottom row
+    Il2CppObject* dockedGridGo = nullptr;
+    il2cpp::SavedRectLayout savedGridLayout{};
+
     // Stage coordinate basis
     Vec3 stageCenter{};
     Vec3 campfireCenter{};
@@ -73,15 +133,16 @@ struct CampfireSceneState {
     Vec3 right{1.0f, 0.0f, 0.0f};
     float stageYaw = 180.0f;
 
-    // Spawned 3D props & lights
+    // Spawned 3D campfire & flora props
     std::vector<Il2CppObject*> staticProps;
     std::vector<FlameProp> flames;
     std::vector<EmberProp> embers;
     Il2CppObject* fireLightComp = nullptr;
 
-    // 4 Standing Character Slots
+    // 4 Standing/Posing Character Slots
     std::array<Il2CppObject*, kMaxPlayers> slotClones{};
     std::array<int32_t, kMaxPlayers> slotAppliedChar{-1, -1, -1, -1};
+    std::array<SlotPoseProps, kMaxPlayers> slotProps{};
     double lastLobbyBroadcast = 0.0;
 };
 
@@ -99,13 +160,105 @@ Il2CppObject* GetCharacterData(const LobbyRuntimeRefs& refs, int32_t eCharacter)
         static_cast<Il2CppObject*>(dmPtr), eCharacter, refs.mDataMgrGetCharacterData);
 }
 
-void ApplyCharacter(const LobbyRuntimeRefs& refs, Il2CppObject* rendererComp, int32_t eCharacter) {
-    if (!rendererComp || !refs.mPlayerRendererSetChar || !refs.mPlayerRendererSetChar->methodPointer) return;
-    Il2CppObject* cd = GetCharacterData(refs, eCharacter);
-    if (!cd) return;
-    using FnSetChar = void (*)(Il2CppObject*, Il2CppObject*, Il2CppObject*, Vec3, const MethodInfo*);
-    reinterpret_cast<FnSetChar>(refs.mPlayerRendererSetChar->methodPointer)(
-        rendererComp, cd, nullptr, Vec3{0.0f, 0.0f, 1.0f}, refs.mPlayerRendererSetChar);
+void ApplyCharacterAndRim(const LobbyRuntimeRefs& refs, Il2CppObject* rendererComp, int32_t eCharacter, uint8_t slot) {
+    if (!rendererComp) return;
+    if (refs.mPlayerRendererSetChar && refs.mPlayerRendererSetChar->methodPointer) {
+        Il2CppObject* cd = GetCharacterData(refs, eCharacter);
+        if (cd) {
+            using FnSetChar = void (*)(Il2CppObject*, Il2CppObject*, Il2CppObject*, Vec3, const MethodInfo*);
+            reinterpret_cast<FnSetChar>(refs.mPlayerRendererSetChar->methodPointer)(
+                rendererComp, cd, nullptr, Vec3{0.0f, 0.0f, 1.0f}, refs.mPlayerRendererSetChar);
+        }
+    }
+    // Warm firelight rim on inner heroes, cool twilight-blue rim on outer heroes (matches reference photo!)
+    if (refs.mPlayerRendererSetRim && refs.mPlayerRendererSetRim->methodPointer) {
+        UnityColor rimCol = (slot == 1 || slot == 2)
+                              ? UnityColor{1.00f, 0.56f, 0.16f, 1.0f}
+                              : UnityColor{0.34f, 0.80f, 1.00f, 1.0f};
+        using FnSetRim = void (*)(Il2CppObject*, UnityColor, float, const MethodInfo*);
+        reinterpret_cast<FnSetRim>(refs.mPlayerRendererSetRim->methodPointer)(
+            rendererComp, rimCol, 0.75f, refs.mPlayerRendererSetRim);
+    }
+}
+
+void ClearSlotPoseProps(uint8_t slot) {
+    auto& sp = g_scene.slotProps[slot];
+    for (auto* go : sp.objects) {
+        if (go) il2cpp::DestroyUnityObject(go);
+    }
+    sp.objects.clear();
+    sp.animatedProp = nullptr;
+    sp.built = false;
+}
+
+void BuildSlotPoseProps(uint8_t slot, CampfirePose pose, const Vec3& slotPos, float slotYaw) {
+    ClearSlotPoseProps(slot);
+    auto& sp = g_scene.slotProps[slot];
+    sp.builtPose = pose;
+    sp.built = true;
+
+    float rad = slotYaw * (kPi / 180.0f);
+    Vec3 charFwd{std::sin(rad), 0.0f, std::cos(rad)};
+    Vec3 charRgt{std::cos(rad), 0.0f, -std::sin(rad)};
+
+    if (pose == CampfirePose::Sitting) {
+        // Stylized Megabonk sitting log right beneath the character
+        Vec3 logPos{slotPos.x, slotPos.y + 0.17f, slotPos.z};
+        Vec3 logRot{0.0f, slotYaw, 90.0f};
+        if (auto* logGo = il2cpp::CreateColoredPrimitive(
+                2, "MBCoop_SitLog", logPos, logRot, Vec3{0.30f, 0.55f, 0.30f},
+                UnityColor{0.28f, 0.17f, 0.10f, 1.0f}, false)) {
+            sp.objects.push_back(logGo);
+        }
+    } else if (pose == CampfirePose::Eating) {
+        // Roasting skewer + glowing golden campfire food angled toward the flames
+        Vec3 stickPos{
+            slotPos.x + charFwd.x * 0.52f + charRgt.x * 0.18f,
+            slotPos.y + 0.72f,
+            slotPos.z + charFwd.z * 0.52f + charRgt.z * 0.18f
+        };
+        Vec3 stickEuler{68.0f, slotYaw, 0.0f};
+        if (auto* stick = il2cpp::CreateColoredPrimitive(
+                2, "MBCoop_RoastStick", stickPos, stickEuler, Vec3{0.035f, 0.42f, 0.035f},
+                UnityColor{0.35f, 0.22f, 0.12f, 1.0f}, false)) {
+            sp.objects.push_back(stick);
+            sp.animatedProp = stick;
+            sp.animPropBasePos = stickPos;
+            sp.animPropBaseEuler = stickEuler;
+        }
+        Vec3 foodPos{
+            slotPos.x + charFwd.x * 0.85f + charRgt.x * 0.18f,
+            slotPos.y + 0.58f,
+            slotPos.z + charFwd.z * 0.85f + charRgt.z * 0.18f
+        };
+        if (auto* food = il2cpp::CreateColoredPrimitive(
+                0, "MBCoop_RoastFood", foodPos, Vec3{0, 0, 0}, Vec3{0.17f, 0.14f, 0.17f},
+                UnityColor{0.96f, 0.62f, 0.20f, 1.0f}, true)) {
+            sp.objects.push_back(food);
+        }
+    } else if (pose == CampfirePose::HeroGuard) {
+        // Stylized giant golden-trimmed warhammer planted beside the hero (inspired by reference knight!)
+        Vec3 handlePos{
+            slotPos.x + charRgt.x * 0.42f + charFwd.x * 0.22f,
+            slotPos.y + 0.58f,
+            slotPos.z + charRgt.z * 0.42f + charFwd.z * 0.22f
+        };
+        if (auto* shaft = il2cpp::CreateColoredPrimitive(
+                2, "MBCoop_HammerShaft", handlePos, Vec3{8.0f, slotYaw, -10.0f}, Vec3{0.055f, 0.58f, 0.055f},
+                UnityColor{0.25f, 0.22f, 0.28f, 1.0f}, false)) {
+            sp.objects.push_back(shaft);
+        }
+        Vec3 headPos{
+            slotPos.x + charRgt.x * 0.48f + charFwd.x * 0.28f,
+            slotPos.y + 0.17f,
+            slotPos.z + charRgt.z * 0.48f + charFwd.z * 0.28f
+        };
+        if (auto* head = il2cpp::CreateColoredPrimitive(
+                3, "MBCoop_HammerHead", headPos, Vec3{0.0f, slotYaw + 15.0f, 0.0f}, Vec3{0.34f, 0.28f, 0.44f},
+                UnityColor{0.82f, 0.62f, 0.18f, 1.0f}, false)) {
+            sp.objects.push_back(head);
+        }
+    }
 }
 
 void BuildCampfireProps() {
@@ -113,55 +266,56 @@ void BuildCampfireProps() {
     const Vec3 fwd = g_scene.forward;
     const Vec3 rgt = g_scene.right;
 
-    // 1. Stone ring around the campfire pit (10 stylized low-poly boulders)
-    const UnityColor rockDark{0.20f, 0.21f, 0.26f, 1.0f};
+    // 1. Bold low-poly stone ring (12 dark boulders framing the focal-point fire pit)
+    const UnityColor rockDark{0.19f, 0.20f, 0.25f, 1.0f};
     const UnityColor rockMid{0.27f, 0.28f, 0.34f, 1.0f};
-    for (int i = 0; i < 10; ++i) {
-        float ang = (static_cast<float>(i) / 10.0f) * 2.0f * kPi;
-        float rad = 0.56f + 0.06f * std::sin(ang * 3.0f);
+    for (int i = 0; i < 12; ++i) {
+        float ang = (static_cast<float>(i) / 12.0f) * 2.0f * kPi;
+        float rad = 0.68f + 0.06f * std::sin(ang * 3.0f);
         Vec3 pos{
             c.x + rgt.x * (std::cos(ang) * rad) + fwd.x * (std::sin(ang) * rad),
-            c.y + 0.08f,
+            c.y + 0.10f,
             c.z + rgt.z * (std::cos(ang) * rad) + fwd.z * (std::sin(ang) * rad)
         };
-        Vec3 scl{0.25f + 0.05f * (i % 3), 0.14f + 0.03f * ((i + 1) % 2), 0.22f + 0.04f * (i % 2)};
-        Vec3 rot{8.0f * (i % 3), ang * (180.0f / kPi), 5.0f * (i % 2)};
+        Vec3 scl{0.28f + 0.05f * (i % 3), 0.17f + 0.04f * ((i + 1) % 2), 0.25f + 0.04f * (i % 2)};
+        Vec3 rot{8.0f * (i % 3), ang * (180.0f / kPi), 6.0f * (i % 2)};
         if (auto* rock = il2cpp::CreateColoredPrimitive(0, "MBCoop_CampRock", pos, rot, scl,
                                                         (i % 2 == 0) ? rockDark : rockMid, false)) {
             g_scene.staticProps.push_back(rock);
         }
     }
 
-    // Glowing coal bed in the center of the stone ring
+    // Glowing ember coal bed inside the stone ring
     if (auto* coals = il2cpp::CreateColoredPrimitive(
-            0, "MBCoop_CampCoals", Vec3{c.x, c.y + 0.05f, c.z}, Vec3{0, 0, 0},
-            Vec3{0.78f, 0.12f, 0.78f}, UnityColor{0.95f, 0.24f, 0.04f, 1.0f}, true)) {
+            0, "MBCoop_CampCoals", Vec3{c.x, c.y + 0.07f, c.z}, Vec3{0, 0, 0},
+            Vec3{0.96f, 0.14f, 0.96f}, UnityColor{0.98f, 0.28f, 0.05f, 1.0f}, true)) {
         g_scene.staticProps.push_back(coals);
     }
 
-    // 2. Crossed charred firewood logs (5 angled Cylinder primitives)
+    // 2. Crossed charred firewood logs (6 angled logs)
     const UnityColor logColor{0.24f, 0.14f, 0.08f, 1.0f};
-    for (int i = 0; i < 5; ++i) {
-        float ang = (static_cast<float>(i) / 5.0f) * 2.0f * kPi + 0.3f;
+    for (int i = 0; i < 6; ++i) {
+        float ang = (static_cast<float>(i) / 6.0f) * 2.0f * kPi + 0.25f;
         Vec3 pos{
-            c.x + rgt.x * (std::cos(ang) * 0.18f) + fwd.x * (std::sin(ang) * 0.18f),
-            c.y + 0.16f,
-            c.z + rgt.z * (std::cos(ang) * 0.18f) + fwd.z * (std::sin(ang) * 0.18f)
+            c.x + rgt.x * (std::cos(ang) * 0.22f) + fwd.x * (std::sin(ang) * 0.22f),
+            c.y + 0.20f,
+            c.z + rgt.z * (std::cos(ang) * 0.22f) + fwd.z * (std::sin(ang) * 0.22f)
         };
-        Vec3 rot{58.0f, ang * (180.0f / kPi), 0.0f};
-        Vec3 scl{0.10f, 0.34f, 0.10f};
+        Vec3 rot{56.0f, ang * (180.0f / kPi), 0.0f};
+        Vec3 scl{0.12f, 0.42f, 0.12f};
         if (auto* logObj = il2cpp::CreateColoredPrimitive(2, "MBCoop_CampLog", pos, rot, scl, logColor, false)) {
             g_scene.staticProps.push_back(logObj);
         }
     }
 
-    // 3. Multi-layered stylized glowing low-poly flames (animated every frame)
+    // 3. Roaring layered stylized low-poly flames (hero focal centerpiece!)
     struct FlameSpec { float ox, oy, oz, sx, sy, sz; UnityColor col; float phase, speed; };
     static constexpr FlameSpec kFlames[] = {
-        { 0.00f, 0.34f,  0.00f, 0.28f, 0.52f, 0.28f, {1.00f, 0.92f, 0.45f, 1.0f}, 0.0f, 7.5f},
-        { 0.12f, 0.30f,  0.08f, 0.22f, 0.44f, 0.22f, {1.00f, 0.52f, 0.12f, 1.0f}, 1.4f, 6.2f},
-        {-0.13f, 0.28f, -0.06f, 0.24f, 0.46f, 0.24f, {1.00f, 0.35f, 0.08f, 1.0f}, 2.7f, 8.1f},
-        { 0.03f, 0.46f, -0.04f, 0.16f, 0.34f, 0.16f, {1.00f, 0.75f, 0.22f, 1.0f}, 4.1f, 9.0f}
+        { 0.00f, 0.42f,  0.00f, 0.36f, 0.68f, 0.36f, {1.00f, 0.94f, 0.50f, 1.0f}, 0.0f, 7.6f},
+        { 0.16f, 0.36f,  0.10f, 0.28f, 0.56f, 0.28f, {1.00f, 0.52f, 0.12f, 1.0f}, 1.3f, 6.4f},
+        {-0.16f, 0.34f, -0.08f, 0.30f, 0.58f, 0.30f, {1.00f, 0.34f, 0.08f, 1.0f}, 2.6f, 8.2f},
+        { 0.04f, 0.58f, -0.05f, 0.22f, 0.46f, 0.22f, {1.00f, 0.76f, 0.24f, 1.0f}, 3.9f, 9.1f},
+        {-0.08f, 0.52f,  0.10f, 0.18f, 0.40f, 0.18f, {1.00f, 0.60f, 0.16f, 1.0f}, 5.1f, 7.1f}
     };
     for (const auto& fs : kFlames) {
         Vec3 fp{c.x + fs.ox, c.y + fs.oy, c.z + fs.oz};
@@ -173,72 +327,55 @@ void BuildCampfireProps() {
 
     // 4. Warm flickering dynamic Unity Point Light centered above the campfire
     if (auto* lightAnchor = il2cpp::CreateColoredPrimitive(
-            0, "MBCoop_CampFireLight", Vec3{c.x, c.y + 0.95f, c.z}, Vec3{0, 0, 0},
+            0, "MBCoop_CampFireLight", Vec3{c.x, c.y + 0.98f, c.z}, Vec3{0, 0, 0},
             Vec3{0.01f, 0.01f, 0.01f}, UnityColor{1.0f, 0.55f, 0.15f, 1.0f}, true)) {
         g_scene.staticProps.push_back(lightAnchor);
-        g_scene.fireLightComp = il2cpp::AddPointLightToObject(lightAnchor, UnityColor{1.0f, 0.50f, 0.16f, 1.0f}, 3.1f);
+        g_scene.fireLightComp = il2cpp::AddPointLightToObject(lightAnchor, UnityColor{1.0f, 0.50f, 0.16f, 1.0f}, 3.6f);
     }
 
-    // 5. Rising floating embers (10 tiny glowing sparks)
-    for (int i = 0; i < 10; ++i) {
+    // 5. Rising floating embers (12 sparks drifting up past the heroes)
+    for (int i = 0; i < 12; ++i) {
         EmberProp e;
-        e.phase = static_cast<float>(i) * 0.63f;
-        e.radius = 0.14f + 0.04f * (i % 4);
-        e.speed = 0.65f + 0.12f * (i % 3);
-        e.angle = static_cast<float>(i) * 1.15f;
-        e.go = il2cpp::CreateColoredPrimitive(3, "MBCoop_CampEmber", Vec3{c.x, c.y + 0.5f, c.z},
-                                              Vec3{0, 0, 0}, Vec3{0.045f, 0.045f, 0.045f},
-                                              UnityColor{1.0f, 0.72f, 0.25f, 1.0f}, true);
+        e.phase = static_cast<float>(i) * 0.52f;
+        e.radius = 0.18f + 0.05f * (i % 4);
+        e.speed = 0.62f + 0.14f * (i % 3);
+        e.angle = static_cast<float>(i) * 1.10f;
+        e.go = il2cpp::CreateColoredPrimitive(3, "MBCoop_CampEmber", Vec3{c.x, c.y + 0.55f, c.z},
+                                              Vec3{0, 0, 0}, Vec3{0.048f, 0.048f, 0.048f},
+                                              UnityColor{1.0f, 0.74f, 0.26f, 1.0f}, true);
         if (e.go) g_scene.embers.push_back(e);
     }
 
-    // 6. Glowing Twilight Blue Flora clusters flanking left & right (matching reference image!)
+    // 6. Glowing Twilight Blue Flora clusters framing the left & right clearing edges
     const UnityColor floraBlue{0.34f, 0.78f, 1.00f, 1.0f};
-    const UnityColor floraCyan{0.52f, 0.90f, 1.00f, 1.0f};
+    const UnityColor floraCyan{0.56f, 0.92f, 1.00f, 1.0f};
     const Vec3 sc = g_scene.stageCenter;
     for (int side = -1; side <= 1; side += 2) {
-        for (int k = 0; k < 7; ++k) {
-            float sx = static_cast<float>(side) * (2.65f + 0.35f * (k % 3) + 0.12f * k);
-            float sz = -0.30f + 0.45f * (k - 2);
-            float sy = 0.15f + 0.10f * (k % 3);
+        for (int k = 0; k < 8; ++k) {
+            float sx = static_cast<float>(side) * (2.05f + 0.28f * (k % 3) + 0.12f * k);
+            float sz = -0.35f + 0.42f * (k - 2);
+            float sy = 0.14f + 0.09f * (k % 3);
             Vec3 fp{
                 sc.x + rgt.x * sx + fwd.x * sz,
                 sc.y + sy,
                 sc.z + rgt.z * sx + fwd.z * sz
             };
             Vec3 frot{12.0f * (k % 3), static_cast<float>(k * 47), 18.0f * side};
-            Vec3 fscl{0.16f + 0.04f * (k % 2), 0.24f + 0.06f * (k % 3), 0.16f};
+            Vec3 fscl{0.15f + 0.04f * (k % 2), 0.23f + 0.06f * (k % 3), 0.15f};
             if (auto* fl = il2cpp::CreateColoredPrimitive(3, "MBCoop_TwilightFlora", fp, frot, fscl,
                                                           (k % 2 == 0) ? floraBlue : floraCyan, true)) {
                 g_scene.staticProps.push_back(fl);
             }
         }
-        // Subtle cool-blue rim point light on each side of the clearing
         Vec3 lp{
-            sc.x + rgt.x * (static_cast<float>(side) * 3.1f) + fwd.x * 0.4f,
-            sc.y + 1.35f,
-            sc.z + rgt.z * (static_cast<float>(side) * 3.1f) + fwd.z * 0.4f
+            sc.x + rgt.x * (static_cast<float>(side) * 2.45f) + fwd.x * 0.25f,
+            sc.y + 1.25f,
+            sc.z + rgt.z * (static_cast<float>(side) * 2.45f) + fwd.z * 0.25f
         };
         if (auto* rimAnchor = il2cpp::CreateColoredPrimitive(0, "MBCoop_TwilightRimLight", lp, Vec3{0, 0, 0},
                                                              Vec3{0.01f, 0.01f, 0.01f}, floraBlue, true)) {
             g_scene.staticProps.push_back(rimAnchor);
-            il2cpp::AddPointLightToObject(rimAnchor, UnityColor{0.25f, 0.65f, 1.00f, 1.0f}, 1.75f);
-        }
-    }
-
-    // 7. Four subtle ground pedestal markers under the 4 character slots
-    static constexpr float kSlotR[kMaxPlayers] = {-2.05f, -0.68f, 0.68f, 2.05f};
-    static constexpr float kSlotF[kMaxPlayers] = {0.42f, -0.06f, -0.06f, 0.42f};
-    for (uint8_t i = 0; i < kMaxPlayers; ++i) {
-        Vec3 pp{
-            sc.x + rgt.x * kSlotR[i] + fwd.x * kSlotF[i],
-            sc.y + 0.02f,
-            sc.z + rgt.z * kSlotR[i] + fwd.z * kSlotF[i]
-        };
-        if (auto* pad = il2cpp::CreateColoredPrimitive(2, "MBCoop_SlotPad", pp, Vec3{0, 0, 0},
-                                                       Vec3{0.78f, 0.03f, 0.78f},
-                                                       UnityColor{0.18f, 0.22f, 0.30f, 1.0f}, false)) {
-            g_scene.staticProps.push_back(pad);
+            il2cpp::AddPointLightToObject(rimAnchor, UnityColor{0.25f, 0.68f, 1.00f, 1.0f}, 1.95f);
         }
     }
 }
@@ -249,11 +386,11 @@ void AnimateCampfireProps(double now) {
         if (!fl.go) continue;
         Il2CppObject* tf = il2cpp::GetGameObjectTransform(fl.go);
         if (!tf) continue;
-        float bob = 0.05f * std::sin(t * fl.speed + fl.phase);
-        float pulseY = 1.0f + 0.24f * std::sin(t * (fl.speed * 1.15f) + fl.phase);
-        float pulseXZ = 1.0f + 0.12f * std::cos(t * fl.speed + fl.phase);
+        float bob = 0.06f * std::sin(t * fl.speed + fl.phase);
+        float pulseY = 1.0f + 0.26f * std::sin(t * (fl.speed * 1.15f) + fl.phase);
+        float pulseXZ = 1.0f + 0.14f * std::cos(t * fl.speed + fl.phase);
         il2cpp::SetTransformWorldPosition(tf, Vec3{fl.basePos.x, fl.basePos.y + bob, fl.basePos.z},
-                                          t * 45.0f + fl.phase * 50.0f);
+                                          t * 48.0f + fl.phase * 50.0f);
         il2cpp::SetTransformLocalScale(tf, Vec3{fl.baseScale.x * pulseXZ, fl.baseScale.y * pulseY, fl.baseScale.z * pulseXZ});
     }
 
@@ -261,21 +398,125 @@ void AnimateCampfireProps(double now) {
         if (!em.go) continue;
         Il2CppObject* tf = il2cpp::GetGameObjectTransform(em.go);
         if (!tf) continue;
-        float cycle = std::fmod(t * em.speed + em.phase, 1.8f) / 1.8f; // 0..1 rise cycle
-        float ang = em.angle + t * 1.4f;
+        float cycle = std::fmod(t * em.speed + em.phase, 1.9f) / 1.9f;
+        float ang = em.angle + t * 1.45f;
         Vec3 pos{
-            g_scene.campfireCenter.x + std::cos(ang) * (em.radius * (0.6f + cycle)),
-            g_scene.campfireCenter.y + 0.35f + cycle * 1.75f,
-            g_scene.campfireCenter.z + std::sin(ang) * (em.radius * (0.6f + cycle))
+            g_scene.campfireCenter.x + std::cos(ang) * (em.radius * (0.55f + cycle * 1.2f)),
+            g_scene.campfireCenter.y + 0.40f + cycle * 1.95f,
+            g_scene.campfireCenter.z + std::sin(ang) * (em.radius * (0.55f + cycle * 1.2f))
         };
-        float shrink = 0.045f * (1.0f - cycle * 0.7f);
+        float shrink = 0.05f * (1.0f - cycle * 0.72f);
         il2cpp::SetTransformWorldPosition(tf, pos, t * 90.0f);
         il2cpp::SetTransformLocalScale(tf, Vec3{shrink, shrink, shrink});
     }
 
     if (g_scene.fireLightComp) {
-        float flicker = 2.95f + 0.35f * std::sin(t * 11.3f) + 0.20f * std::sin(t * 17.7f);
+        float flicker = 3.45f + 0.42f * std::sin(t * 11.3f) + 0.24f * std::sin(t * 17.7f);
         il2cpp::SetLightColorAndIntensity(g_scene.fireLightComp, UnityColor{1.0f, 0.49f, 0.15f, 1.0f}, flicker);
+    }
+}
+
+void ApplyLivePoseAnimation(const LobbyRuntimeRefs& refs, Il2CppObject* rendererComp,
+                            uint8_t slot, CampfirePose pose, const Vec3& baseSlotPos, float slotYaw, double now) {
+    if (!rendererComp) return;
+    float t = static_cast<float>(now) + static_cast<float>(slot) * 1.37f;
+
+    float yOffset = 0.0f;
+    float pitchLean = 0.0f;
+    float yawSway = 0.0f;
+
+    switch (pose) {
+        case CampfirePose::Sitting:
+            yOffset = -0.30f;
+            pitchLean = 14.0f + 2.5f * std::sin(t * 1.8f);
+            yawSway = 3.0f * std::sin(t * 0.9f);
+            break;
+        case CampfirePose::Eating:
+            yOffset = 0.0f;
+            pitchLean = 9.0f + 6.5f * std::sin(t * 3.2f); // Nodding toward roasting food
+            yawSway = 2.5f * std::cos(t * 1.6f);
+            break;
+        case CampfirePose::HeroGuard:
+            yOffset = 0.0f;
+            pitchLean = -6.0f + 1.8f * std::sin(t * 1.5f); // Proud heroic stance
+            yawSway = 1.5f * std::sin(t * 0.7f);
+            break;
+        case CampfirePose::WarmingHands:
+            yOffset = -0.14f;
+            pitchLean = 19.0f + 3.0f * std::sin(t * 2.2f); // Leaning warmly toward flames
+            yawSway = 5.0f * std::sin(t * 1.2f);
+            break;
+    }
+
+    Il2CppObject* rootTf = il2cpp::GetComponentTransform(rendererComp);
+    if (rootTf) {
+        il2cpp::SetTransformWorldPosition(rootTf,
+                                          Vec3{baseSlotPos.x, baseSlotPos.y + yOffset, baseSlotPos.z},
+                                          slotYaw + yawSway);
+    }
+
+    // Tilt torso bone smoothly for authentic campfire posture
+    if (refs.fPlayerRendererTorso) {
+        void* torsoPtr = nullptr;
+        if (il2cpp::ReadPtrField(rendererComp, refs.fPlayerRendererTorso, &torsoPtr) && torsoPtr) {
+            il2cpp::SetTransformWorldEuler(static_cast<Il2CppObject*>(torsoPtr),
+                                           Vec3{pitchLean, slotYaw + yawSway, 0.0f});
+        }
+    }
+
+    // Animate roasting skewer prop for Eating pose
+    auto& sp = g_scene.slotProps[slot];
+    if (pose == CampfirePose::Eating && sp.animatedProp) {
+        Il2CppObject* ptf = il2cpp::GetGameObjectTransform(sp.animatedProp);
+        if (ptf) {
+            float bob = 0.05f * std::sin(t * 3.2f);
+            il2cpp::SetTransformWorldPosition(ptf,
+                                              Vec3{sp.animPropBasePos.x, sp.animPropBasePos.y + bob, sp.animPropBasePos.z},
+                                              sp.animPropBaseEuler.y);
+            il2cpp::SetTransformWorldEuler(ptf, Vec3{sp.animPropBaseEuler.x + 4.0f * std::sin(t * 3.2f),
+                                                     sp.animPropBaseEuler.y, 0.0f});
+        }
+    }
+}
+
+void TryDockNativeCharacterRow(const LobbyRuntimeRefs& refs) {
+    g_scene.dockedGridGo = nullptr;
+    g_scene.savedGridLayout = il2cpp::SavedRectLayout{};
+
+    if (!refs.mainMenu || !refs.fMainMenuTabMenu || !refs.fMainMenuTabCharacters ||
+        !refs.cCharacterMenu || !refs.fCharMenuGridParent) {
+        return;
+    }
+
+    void* tabMenuPtr = nullptr;
+    void* tabCharsPtr = nullptr;
+    if (!il2cpp::ReadPtrField(refs.mainMenu, refs.fMainMenuTabMenu, &tabMenuPtr) || !tabMenuPtr) return;
+    if (!il2cpp::ReadPtrField(refs.mainMenu, refs.fMainMenuTabCharacters, &tabCharsPtr) || !tabCharsPtr) return;
+
+    Il2CppObject* tabMenuGo = AsGameObject(static_cast<Il2CppObject*>(tabMenuPtr));
+    Il2CppObject* tabCharsGo = AsGameObject(static_cast<Il2CppObject*>(tabCharsPtr));
+    Il2CppObject* canvasTf = il2cpp::GetTransformParent(il2cpp::GetGameObjectTransform(tabMenuGo));
+    if (!tabCharsGo || !canvasTf) return;
+
+    Il2CppObject* charMenuComp = il2cpp::GetComponentInChildrenByClass(tabCharsGo, refs.cCharacterMenu, true);
+    if (!charMenuComp) return;
+
+    // Ensure Megabonk's CharacterMenu has spawned its native MyButtonCharacter tiles
+    if (refs.mCharMenuTryInit && refs.mCharMenuTryInit->methodPointer) {
+        using FnTryInit = void (*)(Il2CppObject*, const MethodInfo*);
+        reinterpret_cast<FnTryInit>(refs.mCharMenuTryInit->methodPointer)(charMenuComp, refs.mCharMenuTryInit);
+    }
+
+    void* gridPtr = nullptr;
+    if (!il2cpp::ReadPtrField(charMenuComp, refs.fCharMenuGridParent, &gridPtr) || !gridPtr) return;
+    Il2CppObject* gridGo = AsGameObject(static_cast<Il2CppObject*>(gridPtr));
+    if (!gridGo) return;
+
+    if (il2cpp::DockGridAsBottomSingleRow(gridGo, canvasTf, g_scene.savedGridLayout)) {
+        g_scene.dockedGridGo = gridGo;
+        auto& st = CoopState::Get();
+        std::lock_guard<std::mutex> lock(st.mutex);
+        st.nativeCharRowDocked = true;
     }
 }
 
@@ -290,7 +531,7 @@ void EnterCampfireLobby(const LobbyRuntimeRefs& refs) {
         }
     }
 
-    // 2. Dim MenuVisuals.sunLight to moody twilight ambiance (like reference image)
+    // 2. Dim MenuVisuals.sunLight into rich twilight ambiance matching reference image
     if (refs.cMenuVisuals && refs.fMenuVisualsSunLight) {
         Il2CppObject* mv = il2cpp::FindObjectOfTypeByClass(refs.cMenuVisuals);
         if (mv) {
@@ -299,12 +540,12 @@ void EnterCampfireLobby(const LobbyRuntimeRefs& refs) {
                 g_scene.sunLightComp = static_cast<Il2CppObject*>(sunPtr);
                 g_scene.savedSun = il2cpp::GetLightColorAndIntensity(
                     g_scene.sunLightComp, g_scene.origSunColor, g_scene.origSunIntensity);
-                il2cpp::SetLightColorAndIntensity(g_scene.sunLightComp, UnityColor{0.18f, 0.28f, 0.56f, 1.0f}, 0.28f);
+                il2cpp::SetLightColorAndIntensity(g_scene.sunLightComp, UnityColor{0.16f, 0.25f, 0.52f, 1.0f}, 0.24f);
             }
         }
     }
 
-    // 3. Locate Megabonk's 3D CharacterDisplay.playerRenderer to anchor the clearing on real terrain
+    // 3. Locate Megabonk's 3D CharacterDisplay.playerRenderer on real menu terrain
     Il2CppObject* baseRenderer = refs.basePlayerRenderer;
     if (!baseRenderer && refs.cCharacterDisplay && refs.fCharDisplayPlayerRenderer) {
         Il2CppObject* cd = refs.charDisplay ? refs.charDisplay : il2cpp::FindObjectOfTypeByClass(refs.cCharacterDisplay);
@@ -327,14 +568,13 @@ void EnterCampfireLobby(const LobbyRuntimeRefs& refs) {
             g_scene.stageYaw = g_scene.origBaseYaw;
         }
     } else if (refs.menuCamera && refs.fMenuCameraCamera) {
-        // Fallback if CharacterDisplay isn't spawned yet: place clearing 6m ahead of MenuCamera
         void* camPtr = nullptr;
         if (il2cpp::ReadPtrField(refs.menuCamera, refs.fMenuCameraCamera, &camPtr) && camPtr) {
             Vec3 cPos{};
             float cYaw = 0.0f;
             if (il2cpp::GetComponentWorldPosition(static_cast<Il2CppObject*>(camPtr), cPos, cYaw)) {
                 float rad = cYaw * (kPi / 180.0f);
-                g_scene.stageCenter = Vec3{cPos.x + std::sin(rad) * 6.0f, cPos.y - 1.3f, cPos.z + std::cos(rad) * 6.0f};
+                g_scene.stageCenter = Vec3{cPos.x + std::sin(rad) * 4.5f, cPos.y - 1.15f, cPos.z + std::cos(rad) * 4.5f};
                 g_scene.stageYaw = cYaw + 180.0f;
             }
         }
@@ -343,13 +583,16 @@ void EnterCampfireLobby(const LobbyRuntimeRefs& refs) {
     float rad = g_scene.stageYaw * (kPi / 180.0f);
     g_scene.forward = Vec3{std::sin(rad), 0.0f, std::cos(rad)};
     g_scene.right   = Vec3{std::cos(rad), 0.0f, -std::sin(rad)};
+
+    // Campfire positioned right in the close foreground center so it's the focal point!
     g_scene.campfireCenter = Vec3{
-        g_scene.stageCenter.x + g_scene.forward.x * 1.95f,
+        g_scene.stageCenter.x + g_scene.forward.x * 1.48f,
         g_scene.stageCenter.y,
-        g_scene.stageCenter.z + g_scene.forward.z * 1.95f
+        g_scene.stageCenter.z + g_scene.forward.z * 1.48f
     };
 
     BuildCampfireProps();
+    TryDockNativeCharacterRow(refs);
     g_scene.active = true;
 
     {
@@ -360,12 +603,13 @@ void EnterCampfireLobby(const LobbyRuntimeRefs& refs) {
         st.players[st.localSlot].name = ModConfig::Get().playerName;
     }
 
-    log::Info("Entered 3D Megabonk Campfire Lobby @ (%.2f, %.2f, %.2f)",
+    log::Info("Entered close-up 3D Megabonk Campfire Lobby @ (%.2f, %.2f, %.2f)",
               g_scene.stageCenter.x, g_scene.stageCenter.y, g_scene.stageCenter.z);
 }
 
 void UpdateLobbyCharactersAndCamera(const LobbyRuntimeRefs& refs, double now) {
-    // 1. Frame MenuCamera onto the 4-hero campfire semicircle (exact reference image framing)
+    // 1. Close-up reference-photo camera framing: campfire big in lower-center foreground,
+    //    4 posing heroes close & clear around the back of the fire!
     Il2CppObject* camObj = nullptr;
     if (refs.menuCamera && refs.fMenuCameraCamera) {
         void* camPtr = nullptr;
@@ -374,14 +618,14 @@ void UpdateLobbyCharactersAndCamera(const LobbyRuntimeRefs& refs, double now) {
             Il2CppObject* camTf = il2cpp::GetComponentTransform(camObj);
             if (camTf) {
                 Vec3 camPos{
-                    g_scene.stageCenter.x + g_scene.forward.x * 5.65f,
-                    g_scene.stageCenter.y + 1.55f,
-                    g_scene.stageCenter.z + g_scene.forward.z * 5.65f
+                    g_scene.stageCenter.x + g_scene.forward.x * 3.85f,
+                    g_scene.stageCenter.y + 1.24f,
+                    g_scene.stageCenter.z + g_scene.forward.z * 3.85f
                 };
                 Vec3 lookTarget{
-                    g_scene.stageCenter.x + g_scene.forward.x * 0.65f,
-                    g_scene.stageCenter.y + 0.95f,
-                    g_scene.stageCenter.z + g_scene.forward.z * 0.65f
+                    g_scene.stageCenter.x + g_scene.forward.x * 0.42f,
+                    g_scene.stageCenter.y + 0.84f,
+                    g_scene.stageCenter.z + g_scene.forward.z * 0.42f
                 };
                 il2cpp::SetTransformWorldPosition(camTf, camPos, g_scene.stageYaw + 180.0f);
                 il2cpp::TransformLookAt(camTf, lookTarget);
@@ -389,7 +633,6 @@ void UpdateLobbyCharactersAndCamera(const LobbyRuntimeRefs& refs, double now) {
         }
     }
 
-    // 2. Snapshot 4 squad slots
     uint8_t localSlot = 0;
     std::array<bool, kMaxPlayers> active{};
     std::array<int32_t, kMaxPlayers> charIds{};
@@ -401,13 +644,13 @@ void UpdateLobbyCharactersAndCamera(const LobbyRuntimeRefs& refs, double now) {
             active[i] = st.players[i].active;
             charIds[i] = st.players[i].characterId;
         }
-        active[localSlot] = true; // Local player always stands in their slot around the fire
+        active[localSlot] = true;
     }
 
-    // Semicircle behind campfire matching reference photo's 4 standing heroes
-    static constexpr float kSlotR[kMaxPlayers]   = {-2.05f, -0.68f,  0.68f,  2.05f};
-    static constexpr float kSlotF[kMaxPlayers]   = { 0.42f, -0.06f, -0.06f,  0.42f};
-    static constexpr float kSlotYaw[kMaxPlayers] = { 24.0f,   8.0f,  -8.0f, -24.0f};
+    // Tight semicircle closely hugging the back of the campfire (matches reference photo!)
+    static constexpr float kSlotR[kMaxPlayers]   = {-1.48f, -0.52f,  0.52f,  1.48f};
+    static constexpr float kSlotF[kMaxPlayers]   = { 0.26f, -0.14f, -0.14f,  0.26f};
+    static constexpr float kSlotYaw[kMaxPlayers] = { 28.0f,  10.0f, -10.0f, -28.0f};
 
     std::array<bool, kMaxPlayers> vis{};
     std::array<float, kMaxPlayers> sx{};
@@ -422,17 +665,18 @@ void UpdateLobbyCharactersAndCamera(const LobbyRuntimeRefs& refs, double now) {
             g_scene.stageCenter.z + g_scene.right.z * kSlotR[i] + g_scene.forward.z * kSlotF[i]
         };
         float slotYaw = g_scene.stageYaw + kSlotYaw[i];
+        CampfirePose pose = GetPoseForCharacter(charIds[i]);
 
         if (i == localSlot && g_scene.baseRenderer) {
-            Il2CppObject* baseTf = il2cpp::GetComponentTransform(g_scene.baseRenderer);
-            if (baseTf) il2cpp::SetTransformWorldPosition(baseTf, slotPos, slotYaw);
             if (g_scene.slotAppliedChar[i] != charIds[i]) {
-                ApplyCharacter(refs, g_scene.baseRenderer, charIds[i]);
+                ApplyCharacterAndRim(refs, g_scene.baseRenderer, charIds[i], i);
                 g_scene.slotAppliedChar[i] = charIds[i];
+                BuildSlotPoseProps(i, pose, slotPos, slotYaw);
+            } else if (!g_scene.slotProps[i].built || g_scene.slotProps[i].builtPose != pose) {
+                BuildSlotPoseProps(i, pose, slotPos, slotYaw);
             }
-            if (g_scene.slotClones[i]) {
-                il2cpp::SetGameObjectActive(g_scene.slotClones[i], false);
-            }
+            ApplyLivePoseAnimation(refs, g_scene.baseRenderer, i, pose, slotPos, slotYaw, now);
+            if (g_scene.slotClones[i]) il2cpp::SetGameObjectActive(g_scene.slotClones[i], false);
         } else if (active[i]) {
             if (!g_scene.slotClones[i] && baseGo) {
                 g_scene.slotClones[i] = il2cpp::CloneUnityObject(baseGo);
@@ -445,22 +689,31 @@ void UpdateLobbyCharactersAndCamera(const LobbyRuntimeRefs& refs, double now) {
             }
             if (g_scene.slotClones[i]) {
                 il2cpp::SetGameObjectActive(g_scene.slotClones[i], true);
-                il2cpp::SetObjectWorldPosition(g_scene.slotClones[i], slotPos, slotYaw);
-                if (g_scene.slotAppliedChar[i] != charIds[i] && refs.cPlayerRenderer) {
-                    Il2CppObject* pr = il2cpp::GetComponentInChildrenByClass(g_scene.slotClones[i], refs.cPlayerRenderer, true);
-                    if (pr) {
-                        ApplyCharacter(refs, pr, charIds[i]);
+                Il2CppObject* pr = refs.cPlayerRenderer
+                                     ? il2cpp::GetComponentInChildrenByClass(g_scene.slotClones[i], refs.cPlayerRenderer, true)
+                                     : nullptr;
+                if (pr) {
+                    if (g_scene.slotAppliedChar[i] != charIds[i]) {
+                        ApplyCharacterAndRim(refs, pr, charIds[i], i);
                         g_scene.slotAppliedChar[i] = charIds[i];
+                        BuildSlotPoseProps(i, pose, slotPos, slotYaw);
+                    } else if (!g_scene.slotProps[i].built || g_scene.slotProps[i].builtPose != pose) {
+                        BuildSlotPoseProps(i, pose, slotPos, slotYaw);
                     }
+                    ApplyLivePoseAnimation(refs, pr, i, pose, slotPos, slotYaw, now);
+                } else {
+                    il2cpp::SetObjectWorldPosition(g_scene.slotClones[i], slotPos, slotYaw);
                 }
             }
-        } else if (g_scene.slotClones[i]) {
-            il2cpp::SetGameObjectActive(g_scene.slotClones[i], false);
+        } else {
+            if (g_scene.slotClones[i]) il2cpp::SetGameObjectActive(g_scene.slotClones[i], false);
+            if (g_scene.slotProps[i].built) ClearSlotPoseProps(i);
         }
 
         if (camObj) {
             Vec3 scr{};
-            if (il2cpp::CameraWorldToScreenPoint(camObj, Vec3{slotPos.x, slotPos.y + 2.25f, slotPos.z}, scr)) {
+            float plateH = (active[i] && pose == CampfirePose::Sitting) ? 1.85f : 2.10f;
+            if (il2cpp::CameraWorldToScreenPoint(camObj, Vec3{slotPos.x, slotPos.y + plateH, slotPos.z}, scr)) {
                 vis[i] = true;
                 sx[i] = scr.x;
                 sy[i] = scr.y;
@@ -486,24 +739,30 @@ void UpdateLobbyCharactersAndCamera(const LobbyRuntimeRefs& refs, double now) {
 
 } // namespace
 
+const char* GetCharacterCampfirePoseLabel(int32_t characterId) {
+    return PoseLabel(GetPoseForCharacter(characterId));
+}
+
 void TeardownCampfireLobbyOnMainThread(const LobbyRuntimeRefs& refs, bool restoreMainMenuTab) {
-    for (auto* go : g_scene.staticProps) {
-        if (go) il2cpp::DestroyUnityObject(go);
+    // Restore Megabonk's native CharacterMenu portrait grid back to its exact original layout
+    if (g_scene.dockedGridGo) {
+        il2cpp::RestoreDockedGrid(g_scene.dockedGridGo, g_scene.savedGridLayout);
+        g_scene.dockedGridGo = nullptr;
+        g_scene.savedGridLayout = il2cpp::SavedRectLayout{};
     }
+
+    for (auto* go : g_scene.staticProps) if (go) il2cpp::DestroyUnityObject(go);
     g_scene.staticProps.clear();
 
-    for (auto& fl : g_scene.flames) {
-        if (fl.go) il2cpp::DestroyUnityObject(fl.go);
-    }
+    for (auto& fl : g_scene.flames) if (fl.go) il2cpp::DestroyUnityObject(fl.go);
     g_scene.flames.clear();
 
-    for (auto& em : g_scene.embers) {
-        if (em.go) il2cpp::DestroyUnityObject(em.go);
-    }
+    for (auto& em : g_scene.embers) if (em.go) il2cpp::DestroyUnityObject(em.go);
     g_scene.embers.clear();
     g_scene.fireLightComp = nullptr;
 
     for (uint8_t i = 0; i < kMaxPlayers; ++i) {
+        ClearSlotPoseProps(i);
         if (g_scene.slotClones[i]) {
             il2cpp::DestroyUnityObject(g_scene.slotClones[i]);
             g_scene.slotClones[i] = nullptr;
@@ -539,6 +798,7 @@ void TeardownCampfireLobbyOnMainThread(const LobbyRuntimeRefs& refs, bool restor
     auto& st = CoopState::Get();
     std::lock_guard<std::mutex> lock(st.mutex);
     st.in3DCampfireLobby = false;
+    st.nativeCharRowDocked = false;
     for (uint8_t i = 0; i < kMaxPlayers; ++i) st.lobbySlotVisible[i] = false;
 }
 
@@ -561,9 +821,7 @@ void TickCampfireLobbyOnMainThread(const LobbyRuntimeRefs& refs) {
         st.requestedLocalCharacter = -1;
     }
 
-    if (reqEnter) {
-        EnterCampfireLobby(refs);
-    }
+    if (reqEnter) EnterCampfireLobby(refs);
 
     if (reqChar >= 0) {
         {
@@ -571,7 +829,6 @@ void TickCampfireLobbyOnMainThread(const LobbyRuntimeRefs& refs) {
             std::lock_guard<std::mutex> lock(st.mutex);
             st.players[st.localSlot].characterId = reqChar;
         }
-        // Sync selected character into Megabonk's CharacterDisplay so Map Selection & Run use it!
         if (refs.mCharDisplayOnCharSelectedData && refs.mCharDisplayOnCharSelectedData->methodPointer) {
             Il2CppObject* cdObj = refs.charDisplay ? refs.charDisplay
                                                    : (refs.cCharacterDisplay ? il2cpp::FindObjectOfTypeByClass(refs.cCharacterDisplay) : nullptr);

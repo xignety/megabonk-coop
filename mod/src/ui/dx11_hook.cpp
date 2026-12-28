@@ -46,36 +46,53 @@ void CreateRenderTarget(IDXGISwapChain* swapChain) {
     }
 }
 
-// Styled to blend directly with Megabonk's crisp dark-outlined arcade UI
+// Styled to match Megabonk's exact sharp-cornered, dark-outlined pixel-arcade UI
 void ApplyMegabonkNativeTheme() {
     ImGuiStyle& style = ImGui::GetStyle();
-    style.WindowRounding = 4.0f;
-    style.ChildRounding = 3.0f;
-    style.FrameRounding = 3.0f;
-    style.GrabRounding = 3.0f;
+    style.WindowRounding = 0.0f;
+    style.ChildRounding = 0.0f;
+    style.FrameRounding = 0.0f;
+    style.PopupRounding = 0.0f;
+    style.ScrollbarRounding = 0.0f;
+    style.GrabRounding = 0.0f;
+    style.TabRounding = 0.0f;
     style.WindowBorderSize = 2.0f;
-    style.FrameBorderSize = 1.0f;
-    style.WindowPadding = ImVec2(14, 12);
-    style.FramePadding = ImVec2(10, 6);
-    style.ItemSpacing = ImVec2(8, 7);
+    style.ChildBorderSize = 1.5f;
+    style.FrameBorderSize = 1.5f;
+    style.PopupBorderSize = 2.0f;
+    style.WindowPadding = ImVec2(12, 10);
+    style.FramePadding = ImVec2(9, 5);
+    style.ItemSpacing = ImVec2(8, 6);
 
     ImVec4* c = style.Colors;
-    c[ImGuiCol_WindowBg]         = ImVec4(0.06f, 0.06f, 0.08f, 0.94f);
-    c[ImGuiCol_ChildBg]          = ImVec4(0.09f, 0.09f, 0.12f, 0.90f);
-    c[ImGuiCol_Border]           = ImVec4(0.92f, 0.88f, 0.78f, 0.85f);
-    c[ImGuiCol_TitleBg]          = ImVec4(0.10f, 0.10f, 0.13f, 1.00f);
-    c[ImGuiCol_TitleBgActive]    = ImVec4(0.14f, 0.14f, 0.18f, 1.00f);
-    c[ImGuiCol_FrameBg]          = ImVec4(0.14f, 0.14f, 0.18f, 1.00f);
-    c[ImGuiCol_FrameBgHovered]   = ImVec4(0.22f, 0.22f, 0.28f, 1.00f);
-    c[ImGuiCol_FrameBgActive]    = ImVec4(0.28f, 0.28f, 0.35f, 1.00f);
-    c[ImGuiCol_Button]           = ImVec4(0.18f, 0.18f, 0.23f, 1.00f);
-    c[ImGuiCol_ButtonHovered]    = ImVec4(0.94f, 0.72f, 0.18f, 1.00f);
-    c[ImGuiCol_ButtonActive]     = ImVec4(0.78f, 0.58f, 0.12f, 1.00f);
-    c[ImGuiCol_CheckMark]        = ImVec4(0.98f, 0.78f, 0.22f, 1.00f);
-    c[ImGuiCol_SliderGrab]       = ImVec4(0.98f, 0.78f, 0.22f, 1.00f);
-    c[ImGuiCol_SliderGrabActive] = ImVec4(1.00f, 0.88f, 0.40f, 1.00f);
-    c[ImGuiCol_Header]           = ImVec4(0.22f, 0.22f, 0.28f, 0.95f);
-    c[ImGuiCol_HeaderHovered]    = ImVec4(0.88f, 0.68f, 0.18f, 0.85f);
+    c[ImGuiCol_Text]              = ImVec4(0.96f, 0.95f, 0.92f, 1.00f);
+    c[ImGuiCol_TextDisabled]      = ImVec4(0.62f, 0.61f, 0.67f, 1.00f);
+    c[ImGuiCol_WindowBg]          = ImVec4(0.05f, 0.047f, 0.07f, 0.94f);
+    c[ImGuiCol_ChildBg]           = ImVec4(0.08f, 0.075f, 0.11f, 0.92f);
+    c[ImGuiCol_PopupBg]           = ImVec4(0.06f, 0.055f, 0.085f, 0.97f);
+    c[ImGuiCol_Border]            = ImVec4(0.94f, 0.91f, 0.85f, 0.92f);
+    c[ImGuiCol_BorderShadow]      = ImVec4(0.00f, 0.00f, 0.00f, 0.85f);
+    c[ImGuiCol_TitleBg]           = ImVec4(0.09f, 0.085f, 0.12f, 1.00f);
+    c[ImGuiCol_TitleBgActive]     = ImVec4(0.13f, 0.125f, 0.17f, 1.00f);
+    c[ImGuiCol_FrameBg]           = ImVec4(0.12f, 0.115f, 0.16f, 1.00f);
+    c[ImGuiCol_FrameBgHovered]    = ImVec4(0.20f, 0.19f, 0.26f, 1.00f);
+    c[ImGuiCol_FrameBgActive]     = ImVec4(0.26f, 0.24f, 0.34f, 1.00f);
+    c[ImGuiCol_Button]            = ImVec4(0.13f, 0.125f, 0.175f, 1.00f);
+    c[ImGuiCol_ButtonHovered]     = ImVec4(0.96f, 0.77f, 0.15f, 1.00f);
+    c[ImGuiCol_ButtonActive]      = ImVec4(0.82f, 0.62f, 0.10f, 1.00f);
+    c[ImGuiCol_CheckMark]         = ImVec4(0.96f, 0.77f, 0.15f, 1.00f);
+    c[ImGuiCol_SliderGrab]        = ImVec4(0.96f, 0.77f, 0.15f, 1.00f);
+    c[ImGuiCol_SliderGrabActive]  = ImVec4(1.00f, 0.89f, 0.42f, 1.00f);
+    c[ImGuiCol_Header]            = ImVec4(0.18f, 0.175f, 0.24f, 0.98f);
+    c[ImGuiCol_HeaderHovered]     = ImVec4(0.96f, 0.77f, 0.15f, 0.90f);
+    c[ImGuiCol_HeaderActive]      = ImVec4(0.82f, 0.62f, 0.10f, 1.00f);
+    c[ImGuiCol_Separator]         = ImVec4(0.94f, 0.91f, 0.85f, 0.35f);
+    c[ImGuiCol_ScrollbarBg]       = ImVec4(0.06f, 0.06f, 0.09f, 0.90f);
+    c[ImGuiCol_ScrollbarGrab]     = ImVec4(0.32f, 0.31f, 0.38f, 1.00f);
+    c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.96f, 0.77f, 0.15f, 1.00f);
+    c[ImGuiCol_TableHeaderBg]     = ImVec4(0.15f, 0.145f, 0.20f, 1.00f);
+    c[ImGuiCol_TableBorderStrong] = ImVec4(0.94f, 0.91f, 0.85f, 0.75f);
+    c[ImGuiCol_TableBorderLight]  = ImVec4(0.94f, 0.91f, 0.85f, 0.25f);
 }
 
 LRESULT CALLBACK Hook_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {

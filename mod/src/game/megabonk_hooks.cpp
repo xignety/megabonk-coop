@@ -49,7 +49,9 @@ Il2CppClass* c_UnityButton      = nullptr;
 Il2CppClass* c_PlayerRenderer   = nullptr;
 Il2CppClass* c_MainMenu         = nullptr;
 Il2CppClass* c_MenuVisuals      = nullptr;
-Il2CppClass* c_CharacterDisplay = nullptr;
+Il2CppClass* c_CharacterDisplay  = nullptr;
+Il2CppClass* c_CharacterMenu     = nullptr;
+Il2CppClass* c_MyButtonCharacter = nullptr;
 
 // --- Resolved Megabonk fields ---
 Il2CppFieldInfo* f_MyPlayer_inventory          = nullptr;
@@ -80,12 +82,18 @@ Il2CppFieldInfo* f_MainMenu_btnQuests          = nullptr;
 Il2CppFieldInfo* f_MainMenu_btnShop            = nullptr;
 Il2CppFieldInfo* f_MainMenu_btnPlay            = nullptr;
 Il2CppFieldInfo* f_MainMenu_tabMenu            = nullptr;
+Il2CppFieldInfo* f_MainMenu_tabCharacters      = nullptr;
 Il2CppFieldInfo* f_MainMenu_menuCamera         = nullptr;
 
 Il2CppFieldInfo* f_MenuCamera_camera           = nullptr;
 Il2CppFieldInfo* f_MenuVisuals_sunLight        = nullptr;
 Il2CppFieldInfo* f_PauseUi_main                = nullptr;
 Il2CppFieldInfo* f_CharDisplay_playerRenderer  = nullptr;
+Il2CppFieldInfo* f_CharMenu_gridParent         = nullptr;
+Il2CppFieldInfo* f_MyBtnChar_characterData     = nullptr;
+Il2CppFieldInfo* f_MyBtnChar_data              = nullptr;
+Il2CppFieldInfo* f_CharData_eCharacter         = nullptr;
+Il2CppFieldInfo* f_PlayerRenderer_torso        = nullptr;
 Il2CppFieldInfo* f_DataManager_Instance        = nullptr;
 
 // --- Resolved Methods ---
@@ -98,8 +106,10 @@ const MethodInfo* m_MinimapCam_RemoveArrow       = nullptr;
 const MethodInfo* m_FullMap_QueueRevealFog       = nullptr;
 const MethodInfo* m_DataMgr_GetCharacterData     = nullptr;
 const MethodInfo* m_PlayerRenderer_SetChar       = nullptr;
+const MethodInfo* m_PlayerRenderer_SetRim        = nullptr;
 const MethodInfo* m_MainMenu_GoToMapSelection    = nullptr;
 const MethodInfo* m_MainMenu_GoToMenu            = nullptr;
+const MethodInfo* m_CharMenu_TryInit             = nullptr;
 const MethodInfo* m_CharDisplay_OnCharSelData    = nullptr;
 
 // --- Original trampolines ---
@@ -137,6 +147,7 @@ FnVoidSelf    orig_CharDisplay_OnDestroy  = nullptr;
 FnVoidSelf    orig_FullMap_Update         = nullptr;
 FnVoidSelf    orig_FullMap_OnDestroy      = nullptr;
 FnVoidSelf    orig_Button_Press           = nullptr;
+FnVoidSelf    orig_MyBtnChar_OnClick      = nullptr;
 
 // Anti-recursion guards (Unity main thread only)
 thread_local bool g_applyingRemoteXp   = false;
@@ -182,15 +193,21 @@ lobby3d::LobbyRuntimeRefs BuildLobbyRefs() {
     r.cMenuVisuals = c_MenuVisuals;
     r.cPlayerRenderer = c_PlayerRenderer;
     r.cCharacterDisplay = c_CharacterDisplay;
+    r.cCharacterMenu = c_CharacterMenu;
     r.fMainMenuTabMenu = f_MainMenu_tabMenu;
+    r.fMainMenuTabCharacters = f_MainMenu_tabCharacters;
     r.fMenuCameraCamera = f_MenuCamera_camera;
     r.fMenuVisualsSunLight = f_MenuVisuals_sunLight;
     r.fCharDisplayPlayerRenderer = f_CharDisplay_playerRenderer;
+    r.fCharMenuGridParent = f_CharMenu_gridParent;
+    r.fPlayerRendererTorso = f_PlayerRenderer_torso;
     r.fDataManagerInstance = f_DataManager_Instance;
     r.mMainMenuGoToMapSelection = m_MainMenu_GoToMapSelection;
     r.mMainMenuGoToMenu = m_MainMenu_GoToMenu;
+    r.mCharMenuTryInit = m_CharMenu_TryInit;
     r.mDataMgrGetCharacterData = m_DataMgr_GetCharacterData;
     r.mPlayerRendererSetChar = m_PlayerRenderer_SetChar;
+    r.mPlayerRendererSetRim = m_PlayerRenderer_SetRim;
     r.mCharDisplayOnCharSelectedData = m_CharDisplay_OnCharSelData;
     return r;
 }
@@ -379,6 +396,24 @@ void DrainPendingRemoteGrantsOnMainThread(Il2CppObject* invObj, Il2CppObject* it
 // NATIVE BUTTON CLICK INTERCEPTOR (UnityEngine.UI.Button::Press)
 // =========================================================================
 
+bool TrySelectCharacterFromButton(Il2CppObject* myBtnCharObj) {
+    if (!myBtnCharObj || !f_CharData_eCharacter) return false;
+    void* cdPtr = nullptr;
+    if (f_MyBtnChar_characterData) {
+        il2cpp::ReadPtrField(myBtnCharObj, f_MyBtnChar_characterData, &cdPtr);
+    }
+    if (!cdPtr && f_MyBtnChar_data) {
+        il2cpp::ReadPtrField(myBtnCharObj, f_MyBtnChar_data, &cdPtr);
+    }
+    if (!cdPtr) return false;
+
+    int32_t eChar = il2cpp::ReadIntField(static_cast<Il2CppObject*>(cdPtr), f_CharData_eCharacter, 0);
+    auto& st = CoopState::Get();
+    std::lock_guard<std::mutex> lock(st.mutex);
+    st.requestedLocalCharacter = eChar;
+    return true;
+}
+
 void Hook_Button_Press(Il2CppObject* self, const MethodInfo* method) {
     if (self) {
         Il2CppObject* go = il2cpp::GetComponentGameObject(self);
@@ -394,9 +429,39 @@ void Hook_Button_Press(Il2CppObject* self, const MethodInfo* method) {
             }
             return; // Suppress original cloned button's listener
         }
+
+        bool inCampfire = false;
+        {
+            auto& st = CoopState::Get();
+            std::lock_guard<std::mutex> lock(st.mutex);
+            inCampfire = st.in3DCampfireLobby;
+        }
+        if (inCampfire && go && c_MyButtonCharacter) {
+            Il2CppObject* mbc = il2cpp::GetComponentInChildrenByClass(go, c_MyButtonCharacter, true);
+            if (mbc && TrySelectCharacterFromButton(mbc)) {
+                return; // Handled directly inside our 3D Campfire Lobby!
+            }
+        }
     }
     if (orig_Button_Press) {
         orig_Button_Press(self, method);
+    }
+}
+
+void Hook_MyBtnChar_OnClick(Il2CppObject* self, const MethodInfo* method) {
+    bool inCampfire = false;
+    {
+        auto& st = CoopState::Get();
+        std::lock_guard<std::mutex> lock(st.mutex);
+        inCampfire = st.in3DCampfireLobby;
+    }
+
+    if (inCampfire && TrySelectCharacterFromButton(self)) {
+        return; // Handled directly inside the 3D Campfire Lobby!
+    }
+
+    if (orig_MyBtnChar_OnClick) {
+        orig_MyBtnChar_OnClick(self, method);
     }
 }
 
@@ -922,6 +987,9 @@ bool InstallGameHooks() {
     c_MainMenu         = il2cpp::FindClass(asmName, "", "MainMenu");
     c_MenuVisuals      = il2cpp::FindClass(asmName, "", "MenuVisuals");
     c_CharacterDisplay = il2cpp::FindClass(asmName, "", "CharacterDisplay");
+    c_CharacterMenu    = il2cpp::FindClass(asmName, "", "CharacterMenu");
+    Il2CppClass* cMyBtnChar = il2cpp::FindClass(asmName, "", "MyButtonCharacter");
+    Il2CppClass* cCharData  = il2cpp::FindClass(asmName, "", "CharacterData");
 
     Il2CppClass* cMyPlayer   = il2cpp::FindClass(asmName, "Assets.Scripts.Actors.Player", "MyPlayer");
     Il2CppClass* cPlayerInv  = il2cpp::FindClass(asmName, "", "PlayerInventory");
@@ -979,6 +1047,7 @@ bool InstallGameHooks() {
         f_MainMenu_btnShop          = il2cpp::FindField(c_MainMenu, "btnShop");
         f_MainMenu_btnPlay          = il2cpp::FindField(c_MainMenu, "btnPlay");
         f_MainMenu_tabMenu          = il2cpp::FindField(c_MainMenu, "tabMenu");
+        f_MainMenu_tabCharacters    = il2cpp::FindField(c_MainMenu, "tabCharacters");
         f_MainMenu_menuCamera       = il2cpp::FindField(c_MainMenu, "menuCamera");
         m_MainMenu_GoToMapSelection = il2cpp::FindMethod(c_MainMenu, "GoToMapSelection", 0);
         m_MainMenu_GoToMenu         = il2cpp::FindMethod(c_MainMenu, "GoToMenu", 0);
@@ -986,10 +1055,19 @@ bool InstallGameHooks() {
     if (cMenuCam) f_MenuCamera_camera = il2cpp::FindField(cMenuCam, "camera");
     if (c_MenuVisuals) f_MenuVisuals_sunLight = il2cpp::FindField(c_MenuVisuals, "sunLight");
     if (cPauseUi) f_PauseUi_main = il2cpp::FindField(cPauseUi, "main");
+    if (c_CharacterMenu) {
+        f_CharMenu_gridParent = il2cpp::FindField(c_CharacterMenu, "characterGridParent");
+        m_CharMenu_TryInit    = il2cpp::FindMethod(c_CharacterMenu, "TryInit", 0);
+    }
+    c_MyButtonCharacter = cMyBtnChar;
+    if (cMyBtnChar) {
+        f_MyBtnChar_characterData = il2cpp::FindField(cMyBtnChar, "characterData");
+        f_MyBtnChar_data          = il2cpp::FindField(cMyBtnChar, "data");
+    }
+    if (cCharData)  f_CharData_eCharacter     = il2cpp::FindField(cCharData, "eCharacter");
     if (c_CharacterDisplay) {
         f_CharDisplay_playerRenderer = il2cpp::FindField(c_CharacterDisplay, "playerRenderer");
         // Explicitly pick OnCharacterSelected(CharacterData) over OnCharacterSelected(MyButtonCharacter)
-        Il2CppClass* cCharData = il2cpp::FindClass(asmName, "", "CharacterData");
         const il2cpp::Il2CppType* wantType = (cCharData && api.class_get_type) ? api.class_get_type(cCharData) : nullptr;
         void* iter = nullptr;
         while (const MethodInfo* m = api.class_get_methods(c_CharacterDisplay, &iter)) {
@@ -1010,7 +1088,9 @@ bool InstallGameHooks() {
         m_DataMgr_GetCharacterData = il2cpp::FindMethod(cDataMgr, "GetCharacterData", 1);
     }
     if (c_PlayerRenderer) {
+        f_PlayerRenderer_torso   = il2cpp::FindField(c_PlayerRenderer, "torso");
         m_PlayerRenderer_SetChar = il2cpp::FindMethod(c_PlayerRenderer, "SetCharacter", 3);
+        m_PlayerRenderer_SetRim  = il2cpp::FindMethod(c_PlayerRenderer, "SetRim", 2);
     }
 
     int installed = 0;
@@ -1019,6 +1099,11 @@ bool InstallGameHooks() {
         installed += HookMethod(il2cpp::FindNonGenericMethod(c_UnityButton, "Press", 0),
                                 reinterpret_cast<void*>(&Hook_Button_Press),
                                 orig_Button_Press, "UnityEngine.UI.Button::Press") ? 1 : 0;
+    }
+    if (cMyBtnChar) {
+        installed += HookMethod(il2cpp::FindMethod(cMyBtnChar, "OnClick", 0),
+                                reinterpret_cast<void*>(&Hook_MyBtnChar_OnClick),
+                                orig_MyBtnChar_OnClick, "MyButtonCharacter::OnClick") ? 1 : 0;
     }
 
     installed += HookMethod(il2cpp::FindMethod(cMyPlayer, "Update", 0),

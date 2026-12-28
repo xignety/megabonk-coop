@@ -50,6 +50,28 @@ const MethodInfo* g_lightSetColor = nullptr;
 const MethodInfo* g_lightGetIntensity = nullptr;
 const MethodInfo* g_lightSetIntensity = nullptr;
 
+Il2CppClass* g_cRectTransform = nullptr;
+const MethodInfo* g_rtGetAnchorMin = nullptr;
+const MethodInfo* g_rtSetAnchorMin = nullptr;
+const MethodInfo* g_rtGetAnchorMax = nullptr;
+const MethodInfo* g_rtSetAnchorMax = nullptr;
+const MethodInfo* g_rtGetOffsetMin = nullptr;
+const MethodInfo* g_rtSetOffsetMin = nullptr;
+const MethodInfo* g_rtGetOffsetMax = nullptr;
+const MethodInfo* g_rtSetOffsetMax = nullptr;
+
+Il2CppClass* g_cGridLayout = nullptr;
+const MethodInfo* g_gridGetCellSize = nullptr;
+const MethodInfo* g_gridSetCellSize = nullptr;
+const MethodInfo* g_gridGetSpacing = nullptr;
+const MethodInfo* g_gridSetSpacing = nullptr;
+const MethodInfo* g_gridGetConstraint = nullptr;
+const MethodInfo* g_gridSetConstraint = nullptr;
+const MethodInfo* g_gridGetConstraintCount = nullptr;
+const MethodInfo* g_gridSetConstraintCount = nullptr;
+const MethodInfo* g_layoutGetChildAlign = nullptr;
+const MethodInfo* g_layoutSetChildAlign = nullptr;
+
 Il2CppClass* g_cTmpText = nullptr;
 const MethodInfo* g_tmpSetText = nullptr;
 Il2CppClass* g_cLocalizeStringEvent = nullptr;
@@ -138,6 +160,34 @@ void EnsureUnityHelpers() {
         g_lightSetColor     = FindNonGenericMethod(g_cLight, "set_color", 1);
         g_lightGetIntensity = FindNonGenericMethod(g_cLight, "get_intensity", 0);
         g_lightSetIntensity = FindNonGenericMethod(g_cLight, "set_intensity", 1);
+    }
+
+    g_cRectTransform = FindClass(coreImg, "UnityEngine", "RectTransform");
+    if (g_cRectTransform) {
+        g_rtGetAnchorMin = FindNonGenericMethod(g_cRectTransform, "get_anchorMin", 0);
+        g_rtSetAnchorMin = FindNonGenericMethod(g_cRectTransform, "set_anchorMin", 1);
+        g_rtGetAnchorMax = FindNonGenericMethod(g_cRectTransform, "get_anchorMax", 0);
+        g_rtSetAnchorMax = FindNonGenericMethod(g_cRectTransform, "set_anchorMax", 1);
+        g_rtGetOffsetMin = FindNonGenericMethod(g_cRectTransform, "get_offsetMin", 0);
+        g_rtSetOffsetMin = FindNonGenericMethod(g_cRectTransform, "set_offsetMin", 1);
+        g_rtGetOffsetMax = FindNonGenericMethod(g_cRectTransform, "get_offsetMax", 0);
+        g_rtSetOffsetMax = FindNonGenericMethod(g_cRectTransform, "set_offsetMax", 1);
+    }
+    g_cGridLayout = FindClass("UnityEngine.UI.dll", "UnityEngine.UI", "GridLayoutGroup");
+    if (g_cGridLayout) {
+        g_gridGetCellSize        = FindNonGenericMethod(g_cGridLayout, "get_cellSize", 0);
+        g_gridSetCellSize        = FindNonGenericMethod(g_cGridLayout, "set_cellSize", 1);
+        g_gridGetSpacing         = FindNonGenericMethod(g_cGridLayout, "get_spacing", 0);
+        g_gridSetSpacing         = FindNonGenericMethod(g_cGridLayout, "set_spacing", 1);
+        g_gridGetConstraint      = FindNonGenericMethod(g_cGridLayout, "get_constraint", 0);
+        g_gridSetConstraint      = FindNonGenericMethod(g_cGridLayout, "set_constraint", 1);
+        g_gridGetConstraintCount = FindNonGenericMethod(g_cGridLayout, "get_constraintCount", 0);
+        g_gridSetConstraintCount = FindNonGenericMethod(g_cGridLayout, "set_constraintCount", 1);
+    }
+    Il2CppClass* cLayoutGrp = FindClass("UnityEngine.UI.dll", "UnityEngine.UI", "LayoutGroup");
+    if (cLayoutGrp) {
+        g_layoutGetChildAlign = FindNonGenericMethod(cLayoutGrp, "get_childAlignment", 0);
+        g_layoutSetChildAlign = FindNonGenericMethod(cLayoutGrp, "set_childAlignment", 1);
     }
 
     g_cTmpText = FindClass("Unity.TextMeshPro.dll", "TMPro", "TMP_Text");
@@ -717,6 +767,84 @@ bool CameraWorldToViewportPoint(Il2CppObject* camera, const Vec3& worldPos, Vec3
     auto fn = reinterpret_cast<FnW2V>(g_cameraWorldToViewport1->methodPointer);
     outViewport = fn(camera, worldPos, g_cameraWorldToViewport1);
     return outViewport.z > 0.0f;
+}
+
+bool DockGridAsBottomSingleRow(Il2CppObject* gridGo, Il2CppObject* targetCanvasTf, SavedRectLayout& outSaved) {
+    EnsureUnityHelpers();
+    if (!gridGo || !targetCanvasTf || !g_cRectTransform) return false;
+
+    Il2CppObject* rt = GetComponentInChildrenByClass(gridGo, g_cRectTransform, true);
+    if (!rt) return false;
+
+    using FnGetVec2 = Vec2 (*)(Il2CppObject*, const MethodInfo*);
+    using FnSetVec2 = void (*)(Il2CppObject*, Vec2, const MethodInfo*);
+    using FnGetInt  = int32_t (*)(Il2CppObject*, const MethodInfo*);
+    using FnSetInt  = void (*)(Il2CppObject*, int32_t, const MethodInfo*);
+
+    outSaved.valid = true;
+    outSaved.origParent = GetTransformParent(rt);
+    if (g_rtGetAnchorMin) outSaved.anchorMin = reinterpret_cast<FnGetVec2>(g_rtGetAnchorMin->methodPointer)(rt, g_rtGetAnchorMin);
+    if (g_rtGetAnchorMax) outSaved.anchorMax = reinterpret_cast<FnGetVec2>(g_rtGetAnchorMax->methodPointer)(rt, g_rtGetAnchorMax);
+    if (g_rtGetOffsetMin) outSaved.offsetMin = reinterpret_cast<FnGetVec2>(g_rtGetOffsetMin->methodPointer)(rt, g_rtGetOffsetMin);
+    if (g_rtGetOffsetMax) outSaved.offsetMax = reinterpret_cast<FnGetVec2>(g_rtGetOffsetMax->methodPointer)(rt, g_rtGetOffsetMax);
+
+    // Reparent onto the main Canvas and anchor into one long bottom row (never blocks the campfire!)
+    SetTransformParent(rt, targetCanvasTf, false);
+    if (g_rtSetAnchorMin) reinterpret_cast<FnSetVec2>(g_rtSetAnchorMin->methodPointer)(rt, Vec2{0.02f, 0.015f}, g_rtSetAnchorMin);
+    if (g_rtSetAnchorMax) reinterpret_cast<FnSetVec2>(g_rtSetAnchorMax->methodPointer)(rt, Vec2{0.98f, 0.135f}, g_rtSetAnchorMax);
+    if (g_rtSetOffsetMin) reinterpret_cast<FnSetVec2>(g_rtSetOffsetMin->methodPointer)(rt, Vec2{0.0f, 0.0f}, g_rtSetOffsetMin);
+    if (g_rtSetOffsetMax) reinterpret_cast<FnSetVec2>(g_rtSetOffsetMax->methodPointer)(rt, Vec2{0.0f, 0.0f}, g_rtSetOffsetMax);
+
+    // Reconfigure GridLayoutGroup into 1 single centered horizontal row of Megabonk portrait tiles
+    if (g_cGridLayout) {
+        Il2CppObject* grid = GetComponentInChildrenByClass(gridGo, g_cGridLayout, true);
+        if (grid) {
+            outSaved.hasGrid = true;
+            if (g_gridGetCellSize) outSaved.cellSize = reinterpret_cast<FnGetVec2>(g_gridGetCellSize->methodPointer)(grid, g_gridGetCellSize);
+            if (g_gridGetSpacing) outSaved.spacing = reinterpret_cast<FnGetVec2>(g_gridGetSpacing->methodPointer)(grid, g_gridGetSpacing);
+            if (g_gridGetConstraint) outSaved.constraint = reinterpret_cast<FnGetInt>(g_gridGetConstraint->methodPointer)(grid, g_gridGetConstraint);
+            if (g_gridGetConstraintCount) outSaved.constraintCount = reinterpret_cast<FnGetInt>(g_gridGetConstraintCount->methodPointer)(grid, g_gridGetConstraintCount);
+            if (g_layoutGetChildAlign) outSaved.childAlignment = reinterpret_cast<FnGetInt>(g_layoutGetChildAlign->methodPointer)(grid, g_layoutGetChildAlign);
+
+            if (g_gridSetConstraint) reinterpret_cast<FnSetInt>(g_gridSetConstraint->methodPointer)(grid, 2, g_gridSetConstraint); // FixedRowCount
+            if (g_gridSetConstraintCount) reinterpret_cast<FnSetInt>(g_gridSetConstraintCount->methodPointer)(grid, 1, g_gridSetConstraintCount);
+            if (g_gridSetCellSize) reinterpret_cast<FnSetVec2>(g_gridSetCellSize->methodPointer)(grid, Vec2{50.0f, 50.0f}, g_gridSetCellSize);
+            if (g_gridSetSpacing) reinterpret_cast<FnSetVec2>(g_gridSetSpacing->methodPointer)(grid, Vec2{5.0f, 4.0f}, g_gridSetSpacing);
+            if (g_layoutSetChildAlign) reinterpret_cast<FnSetInt>(g_layoutSetChildAlign->methodPointer)(grid, 4, g_layoutSetChildAlign); // MiddleCenter
+        }
+    }
+
+    SetGameObjectActive(gridGo, true);
+    log::Info("Docked native Megabonk CharacterMenu grid into single bottom lobby row");
+    return true;
+}
+
+void RestoreDockedGrid(Il2CppObject* gridGo, const SavedRectLayout& saved) {
+    EnsureUnityHelpers();
+    if (!gridGo || !saved.valid || !g_cRectTransform) return;
+
+    Il2CppObject* rt = GetComponentInChildrenByClass(gridGo, g_cRectTransform, true);
+    if (!rt) return;
+
+    using FnSetVec2 = void (*)(Il2CppObject*, Vec2, const MethodInfo*);
+    using FnSetInt  = void (*)(Il2CppObject*, int32_t, const MethodInfo*);
+
+    if (saved.origParent) SetTransformParent(rt, saved.origParent, false);
+    if (g_rtSetAnchorMin) reinterpret_cast<FnSetVec2>(g_rtSetAnchorMin->methodPointer)(rt, saved.anchorMin, g_rtSetAnchorMin);
+    if (g_rtSetAnchorMax) reinterpret_cast<FnSetVec2>(g_rtSetAnchorMax->methodPointer)(rt, saved.anchorMax, g_rtSetAnchorMax);
+    if (g_rtSetOffsetMin) reinterpret_cast<FnSetVec2>(g_rtSetOffsetMin->methodPointer)(rt, saved.offsetMin, g_rtSetOffsetMin);
+    if (g_rtSetOffsetMax) reinterpret_cast<FnSetVec2>(g_rtSetOffsetMax->methodPointer)(rt, saved.offsetMax, g_rtSetOffsetMax);
+
+    if (saved.hasGrid && g_cGridLayout) {
+        Il2CppObject* grid = GetComponentInChildrenByClass(gridGo, g_cGridLayout, true);
+        if (grid) {
+            if (g_gridSetConstraint) reinterpret_cast<FnSetInt>(g_gridSetConstraint->methodPointer)(grid, saved.constraint, g_gridSetConstraint);
+            if (g_gridSetConstraintCount) reinterpret_cast<FnSetInt>(g_gridSetConstraintCount->methodPointer)(grid, saved.constraintCount, g_gridSetConstraintCount);
+            if (g_gridSetCellSize) reinterpret_cast<FnSetVec2>(g_gridSetCellSize->methodPointer)(grid, saved.cellSize, g_gridSetCellSize);
+            if (g_gridSetSpacing) reinterpret_cast<FnSetVec2>(g_gridSetSpacing->methodPointer)(grid, saved.spacing, g_gridSetSpacing);
+            if (g_layoutSetChildAlign) reinterpret_cast<FnSetInt>(g_layoutSetChildAlign->methodPointer)(grid, saved.childAlignment, g_layoutSetChildAlign);
+        }
+    }
 }
 
 } // namespace mbcoop::il2cpp

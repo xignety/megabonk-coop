@@ -1,6 +1,7 @@
 #include "ui/coop_ui.h"
 #include "core/config.h"
 #include "core/coop_state.h"
+#include "game/campfire_lobby.h"
 #include "game/coop_challenges.h"
 #include "game/megabonk_enums.h"
 #include "net/net_manager.h"
@@ -75,8 +76,15 @@ UiFormBuffers& Forms() {
 }
 
 // =========================================================================
-// 1. 3D MEGABONK CAMPFIRE LOBBY HUD (center 75% stays open for the 3D scene!)
+// 1. 3D MEGABONK CAMPFIRE LOBBY HUD (matches Megabonk's exact pixel-arcade UI)
 // =========================================================================
+
+void DrawMegabonkBox(ImDrawList* dl, ImVec2 tl, ImVec2 br, ImU32 borderCol, ImU32 fillCol = IM_COL32(13, 12, 18, 225)) {
+    // Crisp 2px pixel drop shadow + sharp 0px-rounded Megabonk frame
+    dl->AddRectFilled(ImVec2(tl.x + 2.0f, tl.y + 2.0f), ImVec2(br.x + 2.0f, br.y + 2.0f), IM_COL32(0, 0, 0, 185), 0.0f);
+    dl->AddRectFilled(tl, br, fillCol, 0.0f);
+    dl->AddRect(tl, br, borderCol, 0.0f, 0, 2.0f);
+}
 
 void Render3DCampfireLobbyHud(const CoopState& snap) {
     if (!snap.in3DCampfireLobby) return;
@@ -84,7 +92,7 @@ void Render3DCampfireLobbyHud(const CoopState& snap) {
     const ImGuiIO& io = ImGui::GetIO();
     ImDrawList* bg = ImGui::GetBackgroundDrawList();
 
-    // A) Floating overhead nameplates directly over the 4 standing 3D characters around the campfire
+    // A) Sharp Megabonk-style floating hero plates directly above the 4 posing characters
     for (uint8_t i = 0; i < kMaxPlayers; ++i) {
         const auto& p = snap.players[i];
         bool isLocal = (i == snap.localSlot);
@@ -95,21 +103,24 @@ void Render3DCampfireLobbyHud(const CoopState& snap) {
                      : (io.DisplaySize.x * (0.20f + 0.20f * i));
         float py = snap.lobbySlotVisible[i]
                      ? (io.DisplaySize.y - snap.lobbySlotScreenY[i])
-                     : (io.DisplaySize.y * 0.23f);
+                     : (io.DisplaySize.y * 0.22f);
 
         char topLine[64];
-        char subLine[64];
-        ImU32 col = occupied ? SlotColorU32(i) : IM_COL32(155, 165, 185, 185);
+        char subLine[80];
+        ImU32 col = occupied ? SlotColorU32(i) : IM_COL32(150, 155, 175, 195);
+        ImU32 borderCol = occupied ? col : IM_COL32(238, 232, 216, 130);
         if (occupied) {
             const std::string& nm = isLocal ? ModConfig::Get().playerName : p.name;
             std::snprintf(topLine, sizeof(topLine), "%s%s%s",
                           p.speaking ? "[MIC] " : "",
                           nm.c_str(),
-                          p.isHost ? " [HOST]" : (isLocal ? " (YOU)" : ""));
-            std::snprintf(subLine, sizeof(subLine), "%s", game::CharacterName(p.characterId));
+                          p.isHost ? " [HOST]" : (isLocal ? " [YOU]" : ""));
+            std::snprintf(subLine, sizeof(subLine), "%s  |  %s",
+                          game::CharacterName(p.characterId),
+                          lobby3d::GetCharacterCampfirePoseLabel(p.characterId));
         } else {
             std::snprintf(topLine, sizeof(topLine), "SLOT %u - OPEN", i + 1);
-            std::snprintf(subLine, sizeof(subLine), "Invite with Lobby Code");
+            std::snprintf(subLine, sizeof(subLine), "Invite via Lobby Code");
         }
 
         ImVec2 sz1 = ImGui::CalcTextSize(topLine);
@@ -119,10 +130,9 @@ void Render3DCampfireLobbyHud(const CoopState& snap) {
         ImVec2 tl(px - boxW * 0.5f, py - boxH * 0.5f);
         ImVec2 br(px + boxW * 0.5f, py + boxH * 0.5f);
 
-        bg->AddRectFilled(tl, br, IM_COL32(10, 12, 18, 195), 4.0f);
-        bg->AddRect(tl, br, col, 4.0f, 0, 1.5f);
-        bg->AddText(ImVec2(px - sz1.x * 0.5f, tl.y + 5.0f), col, topLine);
-        bg->AddText(ImVec2(px - sz2.x * 0.5f, tl.y + 7.0f + sz1.y), IM_COL32(225, 228, 236, 220), subLine);
+        DrawMegabonkBox(bg, tl, br, borderCol, IM_COL32(13, 12, 18, 215));
+        bg->AddText(ImVec2(px - sz1.x * 0.5f, tl.y + 4.0f), col, topLine);
+        bg->AddText(ImVec2(px - sz2.x * 0.5f, tl.y + 6.0f + sz1.y), IM_COL32(238, 232, 216, 235), subLine);
     }
 
     auto& st = CoopState::Get();
@@ -131,9 +141,9 @@ void Render3DCampfireLobbyHud(const CoopState& snap) {
     bool isHost = (snap.mode == SessionMode::P2PHost);
     bool isOnline = (snap.mode != SessionMode::Offline);
 
-    // B) Sleek Top Campfire Lobby Bar (P2P Host/Join, Lobby Code, Co-op Toggles, Voice, Back)
-    float topW = std::min(1040.0f, io.DisplaySize.x - 36.0f);
-    ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - topW) * 0.5f, 14.0f), ImGuiCond_Always);
+    // B) Crisp Top Megabonk Lobby Header Bar (P2P Host/Join, Code, Toggles, Voice, Back)
+    float topW = std::min(1060.0f, io.DisplaySize.x - 32.0f);
+    ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - topW) * 0.5f, 12.0f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(topW, 0.0f), ImGuiCond_Always);
 
     ImGuiWindowFlags barFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
@@ -144,15 +154,15 @@ void Render3DCampfireLobbyHud(const CoopState& snap) {
             if (snap.players[i].active || i == snap.localSlot) ++activeCount;
         }
 
-        ImGui::TextColored(ImVec4(0.98f, 0.78f, 0.22f, 1.0f), "MEGABONK CO-OP LOBBY (%d/4)", activeCount);
+        ImGui::TextColored(ImVec4(0.96f, 0.77f, 0.15f, 1.0f), "MULTIPLAYER LOBBY [%d/4]", activeCount);
         ImGui::SameLine();
 
         if (!isOnline) {
-            if (ImGui::SmallButton("Host P2P Lobby")) {
+            if (ImGui::SmallButton("HOST LOBBY")) {
                 netMgr.HostP2PLobby(cfg.defaultLobbyName, cfg.hostPort, cfg.defaultLobbyPublic);
             }
             ImGui::SameLine();
-            if (ImGui::SmallButton("Join Lobby / Code")) {
+            if (ImGui::SmallButton("JOIN / LOBBY CODE")) {
                 OpenModalTab(CoopModalTab::JoinLobby);
                 netMgr.RefreshP2PLobbyBrowser();
             }
@@ -161,12 +171,12 @@ void Render3DCampfireLobbyHud(const CoopState& snap) {
             if (isHost && !code.empty()) {
                 ImGui::Text("|  CODE: %s", code.c_str());
                 ImGui::SameLine();
-                if (ImGui::SmallButton("Copy Code")) {
+                if (ImGui::SmallButton("COPY CODE")) {
                     ImGui::SetClipboardText(code.c_str());
                 }
                 if (!snap.p2pInternetCode.empty() && !snap.p2pLanCode.empty()) {
                     ImGui::SameLine();
-                    if (ImGui::SmallButton("Copy LAN")) {
+                    if (ImGui::SmallButton("COPY LAN")) {
                         ImGui::SetClipboardText(snap.p2pLanCode.c_str());
                     }
                 }
@@ -174,17 +184,17 @@ void Render3DCampfireLobbyHud(const CoopState& snap) {
                 ImGui::TextDisabled("|  %s", snap.connectionStatus.c_str());
             }
             ImGui::SameLine();
-            if (ImGui::SmallButton("Leave Lobby")) {
+            if (ImGui::SmallButton("LEAVE")) {
                 netMgr.Disconnect();
             }
         }
 
-        ImGui::SameLine(topW - 215.0f);
-        if (ImGui::SmallButton("Voice Chat")) {
+        ImGui::SameLine(topW - 210.0f);
+        if (ImGui::SmallButton("VOICE CHAT")) {
             OpenModalTab(CoopModalTab::Voice);
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("Back to Menu")) {
+        if (ImGui::SmallButton("BACK")) {
             std::lock_guard<std::mutex> lock(st.mutex);
             st.requestExitCampfireLobby = true;
         }
@@ -194,20 +204,20 @@ void Render3DCampfireLobbyHud(const CoopState& snap) {
         {
             std::lock_guard<std::mutex> lock(st.mutex);
             ImGui::BeginDisabled(isOnline && !isHost);
-            if (ImGui::Checkbox("Shared XP", &st.settings.sharedXp)) { cfg.sharedXp = st.settings.sharedXp; changed = true; }
+            if (ImGui::Checkbox("SHARED XP", &st.settings.sharedXp)) { cfg.sharedXp = st.settings.sharedXp; changed = true; }
             ImGui::SameLine();
-            if (ImGui::Checkbox("Shared Items", &st.settings.sharedItems)) { cfg.sharedItems = st.settings.sharedItems; changed = true; }
+            if (ImGui::Checkbox("SHARED ITEMS", &st.settings.sharedItems)) { cfg.sharedItems = st.settings.sharedItems; changed = true; }
             ImGui::SameLine();
-            if (ImGui::Checkbox("Co-op Challenges", &st.settings.coopChallengesEnabled)) { cfg.coopChallengesEnabled = st.settings.coopChallengesEnabled; changed = true; }
+            if (ImGui::Checkbox("CO-OP CHALLENGES", &st.settings.coopChallengesEnabled)) { cfg.coopChallengesEnabled = st.settings.coopChallengesEnabled; changed = true; }
             ImGui::SameLine();
-            if (ImGui::SmallButton("Pick Challenges")) {
+            if (ImGui::SmallButton("CHALLENGES")) {
                 OpenModalTab(CoopModalTab::Challenges);
             }
             ImGui::SameLine();
-            ImGui::TextDisabled("Seed: %d", st.settings.sharedMapSeed);
+            ImGui::TextDisabled("SEED: %d", st.settings.sharedMapSeed);
             if (!isOnline || isHost) {
                 ImGui::SameLine();
-                if (ImGui::SmallButton("New Seed")) {
+                if (ImGui::SmallButton("NEW SEED")) {
                     st.settings.sharedMapSeed = static_cast<int32_t>(GetTickCount64() & 0x7FFFFFFF);
                     changed = true;
                 }
@@ -218,47 +228,92 @@ void Render3DCampfireLobbyHud(const CoopState& snap) {
     }
     ImGui::End();
 
-    // C) Sleek Bottom Character Picker & "SELECT MAP & PLAY" Bar
-    float botW = std::min(1040.0f, io.DisplaySize.x - 36.0f);
-    float botH = 98.0f;
-    ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - botW) * 0.5f, io.DisplaySize.y - botH - 16.0f), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(botW, botH), ImGuiCond_Always);
+    // C) Bottom Character Selection Row & "SELECT MAP & PLAY" Action
+    int32_t myChar = snap.players[snap.localSlot].characterId;
+    if (snap.nativeCharRowDocked) {
+        // Megabonk's exact native CharacterMenu portrait tiles are docked in 1 long horizontal row
+        // at bottom (y = 0.015..0.135 from bottom = 86.5%..98.5% screen Y).
+        // Draw a sharp Megabonk-styled backdrop rail behind those native portraits (never blocks clicks!)
+        float railLeft  = io.DisplaySize.x * 0.014f;
+        float railRight = io.DisplaySize.x * 0.986f;
+        float railTop   = io.DisplaySize.y * 0.858f;
+        float railBot   = io.DisplaySize.y * 0.990f;
+        DrawMegabonkBox(bg, ImVec2(railLeft, railTop), ImVec2(railRight, railBot),
+                        IM_COL32(238, 232, 216, 220), IM_COL32(13, 12, 18, 215));
 
-    if (ImGui::Begin("##CampfireLobbyBottomBar", nullptr, barFlags)) {
-        int32_t myChar = snap.players[snap.localSlot].characterId;
-        ImGui::TextColored(ImVec4(0.98f, 0.78f, 0.22f, 1.0f), "CHOOSE YOUR CHARACTER:");
-        ImGui::SameLine();
-        ImGui::Text("%s", game::CharacterName(myChar));
+        // Subtle left-side selected hero readout sitting cleanly above the native row
+        char selBadge[96];
+        std::snprintf(selBadge, sizeof(selBadge), "CHARACTER: %s  (%s)",
+                      game::CharacterName(myChar),
+                      lobby3d::GetCharacterCampfirePoseLabel(myChar));
+        ImVec2 badgeSz = ImGui::CalcTextSize(selBadge);
+        ImVec2 badgeTl(railLeft, railTop - badgeSz.y - 16.0f);
+        ImVec2 badgeBr(railLeft + badgeSz.x + 20.0f, railTop - 6.0f);
+        DrawMegabonkBox(bg, badgeTl, badgeBr, IM_COL32(245, 197, 39, 235), IM_COL32(13, 12, 18, 225));
+        bg->AddText(ImVec2(badgeTl.x + 10.0f, badgeTl.y + 5.0f), IM_COL32(245, 197, 39, 255), selBadge);
 
-        ImGui::SameLine(botW - 220.0f);
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.90f, 0.64f, 0.14f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.00f, 0.78f, 0.24f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.07f, 1.0f));
-        if (ImGui::Button("SELECT MAP & PLAY", ImVec2(204.0f, 30.0f))) {
-            std::lock_guard<std::mutex> lock(st.mutex);
-            st.requestLaunchMapSelect = true;
-        }
-        ImGui::PopStyleColor(3);
-
-        // Scrollable horizontal strip of all 21 Megabonk characters
-        if (ImGui::BeginChild("##CharPickerStrip", ImVec2(0, 44.0f), false, ImGuiWindowFlags_HorizontalScrollbar)) {
-            for (int32_t c = 0; c < static_cast<int32_t>(game::ECharacter::Count); ++c) {
-                if (c > 0) ImGui::SameLine();
-                bool selected = (c == myChar);
-                ImGui::PushStyleColor(ImGuiCol_Button,
-                                      selected ? ImVec4(0.95f, 0.72f, 0.18f, 1.0f) : ImVec4(0.15f, 0.16f, 0.22f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_Text,
-                                      selected ? ImVec4(0.05f, 0.05f, 0.08f, 1.0f) : ImVec4(0.94f, 0.94f, 0.96f, 1.0f));
-                if (ImGui::Button(game::CharacterName(c), ImVec2(0.0f, 28.0f))) {
-                    std::lock_guard<std::mutex> lock(st.mutex);
-                    st.requestedLocalCharacter = c;
-                }
-                ImGui::PopStyleColor(2);
+        // Bold Megabonk gold "SELECT MAP & PLAY" button sitting cleanly above-right of the native row
+        float playW = 228.0f;
+        float playH = 44.0f;
+        ImGui::SetNextWindowPos(ImVec2(railRight - playW, railTop - playH - 8.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(playW, playH), ImGuiCond_Always);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+        if (ImGui::Begin("##CampfirePlayButton", nullptr, barFlags | ImGuiWindowFlags_NoBackground)) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.96f, 0.77f, 0.15f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.00f, 0.87f, 0.36f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.82f, 0.62f, 0.10f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.047f, 0.07f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.96f, 0.94f, 0.88f, 1.0f));
+            if (ImGui::Button("SELECT MAP & PLAY", ImVec2(playW, playH))) {
+                std::lock_guard<std::mutex> lock(st.mutex);
+                st.requestLaunchMapSelect = true;
             }
+            ImGui::PopStyleColor(5);
         }
-        ImGui::EndChild();
+        ImGui::End();
+        ImGui::PopStyleVar(2);
+    } else {
+        // Fallback single-row bottom character picker if native CharacterMenu grid wasn't docked
+        float botW = std::min(io.DisplaySize.x - 28.0f, 1480.0f);
+        float botH = 88.0f;
+        ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - botW) * 0.5f, io.DisplaySize.y - botH - 12.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(botW, botH), ImGuiCond_Always);
+
+        if (ImGui::Begin("##CampfireLobbyBottomBar", nullptr, barFlags)) {
+            ImGui::TextColored(ImVec4(0.96f, 0.77f, 0.15f, 1.0f), "CHARACTER: %s", game::CharacterName(myChar));
+            ImGui::SameLine();
+            ImGui::TextDisabled("(%s)", lobby3d::GetCharacterCampfirePoseLabel(myChar));
+
+            ImGui::SameLine(botW - 220.0f);
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.96f, 0.77f, 0.15f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.00f, 0.87f, 0.36f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.047f, 0.07f, 1.0f));
+            if (ImGui::Button("SELECT MAP & PLAY", ImVec2(204.0f, 28.0f))) {
+                std::lock_guard<std::mutex> lock(st.mutex);
+                st.requestLaunchMapSelect = true;
+            }
+            ImGui::PopStyleColor(3);
+
+            if (ImGui::BeginChild("##CharPickerStrip", ImVec2(0, 40.0f), false, ImGuiWindowFlags_HorizontalScrollbar)) {
+                for (int32_t c = 0; c < static_cast<int32_t>(game::ECharacter::Count); ++c) {
+                    if (c > 0) ImGui::SameLine(0.0f, 4.0f);
+                    bool selected = (c == myChar);
+                    ImGui::PushStyleColor(ImGuiCol_Button,
+                                          selected ? ImVec4(0.96f, 0.77f, 0.15f, 1.0f) : ImVec4(0.13f, 0.125f, 0.175f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_Text,
+                                          selected ? ImVec4(0.05f, 0.047f, 0.07f, 1.0f) : ImVec4(0.96f, 0.95f, 0.92f, 1.0f));
+                    if (ImGui::Button(game::CharacterName(c), ImVec2(0.0f, 26.0f))) {
+                        std::lock_guard<std::mutex> lock(st.mutex);
+                        st.requestedLocalCharacter = c;
+                    }
+                    ImGui::PopStyleColor(2);
+                }
+            }
+            ImGui::EndChild();
+        }
+        ImGui::End();
     }
-    ImGui::End();
 }
 
 // =========================================================================
@@ -304,9 +359,10 @@ void RenderMergedFullMapOverlays(const CoopState& snap, double now) {
         char tag[72];
         std::snprintf(tag, sizeof(tag), "%s (%.0fm)%s", p.name.c_str(), dist, p.isDead ? " [DOWN]" : "");
         ImVec2 sz = ImGui::CalcTextSize(tag);
-        fg->AddRectFilled(ImVec2(fx + 9.0f, fy - sz.y * 0.5f - 2.0f),
-                          ImVec2(fx + 15.0f + sz.x, fy + sz.y * 0.5f + 2.0f),
-                          IM_COL32(12, 12, 18, 195), 3.0f);
+        DrawMegabonkBox(fg,
+                        ImVec2(fx + 9.0f, fy - sz.y * 0.5f - 2.0f),
+                        ImVec2(fx + 15.0f + sz.x, fy + sz.y * 0.5f + 2.0f),
+                        col, IM_COL32(13, 12, 18, 215));
         fg->AddText(ImVec2(fx + 12.0f, fy - sz.y * 0.5f), col, tag);
     }
 }
@@ -332,14 +388,13 @@ void RenderInRunCoopHud(const CoopState& snap) {
                       p.name.c_str(), p.level, game::CharacterName(p.characterId), p.pingMs);
 
         ImU32 col = SlotColorU32(i);
-        fg->AddRectFilled(ImVec2(x, y), ImVec2(x + 215.0f, y + 34.0f), IM_COL32(12, 12, 18, 170), 3.0f);
-        fg->AddRect(ImVec2(x, y), ImVec2(x + 215.0f, y + 34.0f), col, 3.0f, 0, 1.0f);
+        DrawMegabonkBox(fg, ImVec2(x, y), ImVec2(x + 215.0f, y + 34.0f), col, IM_COL32(13, 12, 18, 200));
         fg->AddText(ImVec2(x + 7.0f, y + 3.0f), col, hdr);
 
         float hpFrac = (p.maxHp > 0.0f) ? std::clamp(p.hp / p.maxHp, 0.0f, 1.0f) : 0.0f;
-        fg->AddRectFilled(ImVec2(x + 7.0f, y + 21.0f), ImVec2(x + 208.0f, y + 29.0f), IM_COL32(35, 35, 45, 220), 2.0f);
+        fg->AddRectFilled(ImVec2(x + 7.0f, y + 21.0f), ImVec2(x + 208.0f, y + 29.0f), IM_COL32(35, 35, 45, 230), 0.0f);
         fg->AddRectFilled(ImVec2(x + 7.0f, y + 21.0f), ImVec2(x + 7.0f + 201.0f * hpFrac, y + 29.0f),
-                          p.isDead ? IM_COL32(180, 45, 45, 255) : IM_COL32(65, 215, 105, 255), 2.0f);
+                          p.isDead ? IM_COL32(180, 45, 45, 255) : IM_COL32(65, 215, 105, 255), 0.0f);
         y += 40.0f;
     }
 
@@ -349,15 +404,15 @@ void RenderInRunCoopHud(const CoopState& snap) {
             if (!ch.enabled || ch.completed || ch.failed) continue;
             if (shown == 0) {
                 y += 4.0f;
-                fg->AddText(ImVec2(x + 4.0f, y), IM_COL32(250, 210, 75, 240), "CO-OP CHALLENGES");
+                fg->AddText(ImVec2(x + 4.0f, y), IM_COL32(245, 197, 39, 255), "CO-OP CHALLENGES");
                 y += 18.0f;
             }
             float frac = (ch.target > 0) ? std::clamp(static_cast<float>(ch.current) / ch.target, 0.0f, 1.0f) : 0.0f;
             char lbl[64];
             std::snprintf(lbl, sizeof(lbl), "%s (%u/%u)", ch.title.c_str(), ch.current, ch.target);
-            fg->AddRectFilled(ImVec2(x, y), ImVec2(x + 215.0f, y + 18.0f), IM_COL32(12, 12, 18, 175), 3.0f);
-            fg->AddRectFilled(ImVec2(x + 1.0f, y + 1.0f), ImVec2(x + 1.0f + 213.0f * frac, y + 17.0f),
-                              IM_COL32(225, 165, 40, 150), 2.0f);
+            DrawMegabonkBox(fg, ImVec2(x, y), ImVec2(x + 215.0f, y + 18.0f), IM_COL32(238, 232, 216, 175), IM_COL32(13, 12, 18, 200));
+            fg->AddRectFilled(ImVec2(x + 2.0f, y + 2.0f), ImVec2(x + 2.0f + 211.0f * frac, y + 16.0f),
+                              IM_COL32(245, 197, 39, 155), 0.0f);
             fg->AddText(ImVec2(x + 6.0f, y + 2.0f), IM_COL32(245, 245, 245, 255), lbl);
             y += 22.0f;
             if (++shown >= 3) break;
@@ -367,16 +422,19 @@ void RenderInRunCoopHud(const CoopState& snap) {
 
 void RenderToasts(const CoopState& snap, double now) {
     const ImGuiIO& io = ImGui::GetIO();
-    float y = io.DisplaySize.y - (snap.in3DCampfireLobby ? 132.0f : 44.0f);
+    float y = snap.in3DCampfireLobby
+                ? (io.DisplaySize.y * 0.858f - 68.0f)
+                : (io.DisplaySize.y - 44.0f);
     ImDrawList* fg = ImGui::GetForegroundDrawList();
 
     for (auto it = snap.toasts.rbegin(); it != snap.toasts.rend(); ++it) {
         if (now > it->expireTime) continue;
         ImVec2 sz = ImGui::CalcTextSize(it->text.c_str());
         ImVec2 pos((io.DisplaySize.x - sz.x) * 0.5f, y);
-        fg->AddRectFilled(ImVec2(pos.x - 10.0f, pos.y - 4.0f),
-                          ImVec2(pos.x + sz.x + 10.0f, pos.y + sz.y + 4.0f),
-                          IM_COL32(12, 12, 18, 210), 4.0f);
+        DrawMegabonkBox(fg,
+                        ImVec2(pos.x - 10.0f, pos.y - 4.0f),
+                        ImVec2(pos.x + sz.x + 10.0f, pos.y + sz.y + 4.0f),
+                        IM_COL32(238, 232, 216, 200), IM_COL32(13, 12, 18, 225));
         fg->AddText(pos, it->rgbaColor, it->text.c_str());
         y -= (sz.y + 14.0f);
     }
@@ -632,6 +690,7 @@ void RenderCoopOverlay(CoopModalTab modalTab) {
         snap.p2pLanCode = st.p2pLanCode;
         snap.inMainMenu = st.inMainMenu;
         snap.in3DCampfireLobby = st.in3DCampfireLobby;
+        snap.nativeCharRowDocked = st.nativeCharRowDocked;
         snap.isGamePaused = st.isGamePaused;
         snap.fullMapOpen = st.fullMapOpen;
         snap.settings = st.settings;
