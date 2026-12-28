@@ -84,9 +84,11 @@ Il2CppFieldInfo* f_MainMenu_btnShop            = nullptr;
 Il2CppFieldInfo* f_MainMenu_btnPlay            = nullptr;
 Il2CppFieldInfo* f_MainMenu_tabMenu            = nullptr;
 Il2CppFieldInfo* f_MainMenu_tabCharacters      = nullptr;
+Il2CppFieldInfo* f_MainMenu_blockRaycast       = nullptr;
 Il2CppFieldInfo* f_MainMenu_menuCamera         = nullptr;
 
 Il2CppFieldInfo* f_MenuCamera_camera           = nullptr;
+Il2CppFieldInfo* f_MenuCamera_charSelectTf     = nullptr;
 Il2CppFieldInfo* f_MenuVisuals_sunLight        = nullptr;
 Il2CppFieldInfo* f_PauseUi_main                = nullptr;
 Il2CppFieldInfo* f_CharDisplay_playerRenderer  = nullptr;
@@ -109,10 +111,12 @@ const MethodInfo* m_PlayerRenderer_SetChar       = nullptr;
 const MethodInfo* m_PlayerRenderer_SetRim        = nullptr;
 const MethodInfo* m_MainMenu_GoToMapSelection    = nullptr;
 const MethodInfo* m_MainMenu_GoToMenu            = nullptr;
+const MethodInfo* m_MenuCamera_GoToMain          = nullptr;
 const MethodInfo* m_CharMenu_TryInit             = nullptr;
 const MethodInfo* m_CharDisplay_OnCharSelData    = nullptr;
 
 // --- Original trampolines ---
+using FnVoidStatic  = void (*)(const MethodInfo*);
 using FnVoidSelf    = void (*)(Il2CppObject*, const MethodInfo*);
 using FnVoidSelfObj = void (*)(Il2CppObject*, Il2CppObject*, const MethodInfo*);
 using FnAddXpInt    = void (*)(Il2CppObject*, int32_t, const MethodInfo*);
@@ -147,6 +151,7 @@ FnVoidSelf    orig_CharDisplay_OnDestroy  = nullptr;
 FnVoidSelf    orig_FullMap_Update         = nullptr;
 FnVoidSelf    orig_FullMap_OnDestroy      = nullptr;
 FnVoidSelf    orig_Button_Press           = nullptr;
+FnVoidStatic  orig_WindowMgr_RefreshCursor = nullptr;
 
 // Anti-recursion guards (Unity main thread only)
 thread_local bool g_applyingRemoteXp   = false;
@@ -195,7 +200,12 @@ lobby3d::LobbyRuntimeRefs BuildLobbyRefs() {
     r.cCharacterMenu = c_CharacterMenu;
     r.fMainMenuTabMenu = f_MainMenu_tabMenu;
     r.fMainMenuTabCharacters = f_MainMenu_tabCharacters;
+    r.fMainMenuBtnPlay = f_MainMenu_btnPlay;
+    r.fMainMenuBtnQuests = f_MainMenu_btnQuests;
+    r.fMainMenuBtnShop = f_MainMenu_btnShop;
+    r.fMainMenuBlockRaycast = f_MainMenu_blockRaycast;
     r.fMenuCameraCamera = f_MenuCamera_camera;
+    r.fMenuCameraCharSelectTf = f_MenuCamera_charSelectTf;
     r.fMenuVisualsSunLight = f_MenuVisuals_sunLight;
     r.fCharDisplayPlayerRenderer = f_CharDisplay_playerRenderer;
     r.fCharMenuGridParent = f_CharMenu_gridParent;
@@ -203,6 +213,7 @@ lobby3d::LobbyRuntimeRefs BuildLobbyRefs() {
     r.fDataManagerInstance = f_DataManager_Instance;
     r.mMainMenuGoToMapSelection = m_MainMenu_GoToMapSelection;
     r.mMainMenuGoToMenu = m_MainMenu_GoToMenu;
+    r.mMenuCameraGoToMain = m_MenuCamera_GoToMain;
     r.mCharMenuTryInit = m_CharMenu_TryInit;
     r.mDataMgrGetCharacterData = m_DataMgr_GetCharacterData;
     r.mPlayerRendererSetChar = m_PlayerRenderer_SetChar;
@@ -421,18 +432,111 @@ bool TrySelectCharacterFromButton(Il2CppObject* myBtnCharObj) {
     return true;
 }
 
+void CopyTextToWin32Clipboard(const std::string& text) {
+    if (text.empty()) return;
+    if (!OpenClipboard(nullptr)) return;
+    EmptyClipboard();
+    HGLOBAL hg = GlobalAlloc(GMEM_MOVEABLE, text.size() + 1);
+    if (hg) {
+        void* dst = GlobalLock(hg);
+        if (dst) {
+            std::memcpy(dst, text.c_str(), text.size() + 1);
+            GlobalUnlock(hg);
+            SetClipboardData(CF_TEXT, hg);
+        } else {
+            GlobalFree(hg);
+        }
+    }
+    CloseClipboard();
+}
+
+void Hook_WindowManager_RefreshCursor(const MethodInfo* method) {
+    if (orig_WindowMgr_RefreshCursor) {
+        orig_WindowMgr_RefreshCursor(method);
+    }
+    bool keepCursorFree = (ui::GetActiveModalTab() != ui::CoopModalTab::None);
+    if (!keepCursorFree) {
+        auto& st = CoopState::Get();
+        std::lock_guard<std::mutex> lock(st.mutex);
+        keepCursorFree = st.in3DCampfireLobby;
+    }
+    if (keepCursorFree) {
+        il2cpp::SetCursorUnlockedAndVisible(true);
+    }
+}
+
 void Hook_Button_Press(Il2CppObject* self, const MethodInfo* method) {
     if (self) {
         Il2CppObject* go = il2cpp::GetComponentGameObject(self);
         std::string name = il2cpp::GetObjectName(go);
         if (name.rfind("MBCoop_", 0) == 0) {
             log::Info("Native Megabonk button clicked: %s", name.c_str());
+            auto& st = CoopState::Get();
+            auto& cfg = ModConfig::Get();
+            auto& netMgr = net::NetManager::Get();
+
             if (name == "MBCoop_MainMenu_Multiplayer") {
-                auto& st = CoopState::Get();
                 std::lock_guard<std::mutex> lock(st.mutex);
                 st.requestEnterCampfireLobby = true;
-            } else if (name == "MBCoop_MainMenu_Voice" || name == "MBCoop_Pause_Voice") {
+            } else if (name == "MBCoop_MainMenu_Voice" || name == "MBCoop_Pause_Voice" || name == "MBCoop_Lobby_Voice") {
                 ui::OpenModalTab(ui::CoopModalTab::Voice);
+            } else if (name == "MBCoop_Lobby_Back") {
+                std::lock_guard<std::mutex> lock(st.mutex);
+                st.requestExitCampfireLobby = true;
+            } else if (name == "MBCoop_Lobby_Play") {
+                std::lock_guard<std::mutex> lock(st.mutex);
+                st.requestLaunchMapSelect = true;
+            } else if (name == "MBCoop_Lobby_Host") {
+                SessionMode mode = SessionMode::Offline;
+                std::string code;
+                {
+                    std::lock_guard<std::mutex> lock(st.mutex);
+                    mode = st.mode;
+                    code = !st.p2pInternetCode.empty() ? st.p2pInternetCode : st.p2pLanCode;
+                }
+                if (mode == SessionMode::Offline) {
+                    netMgr.HostP2PLobby(cfg.defaultLobbyName, cfg.hostPort, cfg.defaultLobbyPublic);
+                } else if (mode == SessionMode::P2PHost && !code.empty()) {
+                    CopyTextToWin32Clipboard(code);
+                    std::lock_guard<std::mutex> lock(st.mutex);
+                    st.PushToastLocked("Copied Lobby Code: " + code, NowSeconds(), 0xFF3FD8FF);
+                }
+            } else if (name == "MBCoop_Lobby_Join") {
+                SessionMode mode = SessionMode::Offline;
+                {
+                    std::lock_guard<std::mutex> lock(st.mutex);
+                    mode = st.mode;
+                }
+                if (mode == SessionMode::Offline) {
+                    ui::OpenModalTab(ui::CoopModalTab::JoinLobby);
+                    netMgr.RefreshP2PLobbyBrowser();
+                } else {
+                    netMgr.Disconnect();
+                }
+            } else if (name == "MBCoop_Lobby_SharedXp") {
+                bool isHost = false;
+                {
+                    std::lock_guard<std::mutex> lock(st.mutex);
+                    if (st.mode == SessionMode::Offline || st.mode == SessionMode::P2PHost) {
+                        st.settings.sharedXp = !st.settings.sharedXp;
+                        cfg.sharedXp = st.settings.sharedXp;
+                        isHost = (st.mode == SessionMode::P2PHost);
+                    }
+                }
+                if (isHost) netMgr.BroadcastSettings();
+            } else if (name == "MBCoop_Lobby_SharedItems") {
+                bool isHost = false;
+                {
+                    std::lock_guard<std::mutex> lock(st.mutex);
+                    if (st.mode == SessionMode::Offline || st.mode == SessionMode::P2PHost) {
+                        st.settings.sharedItems = !st.settings.sharedItems;
+                        cfg.sharedItems = st.settings.sharedItems;
+                        isHost = (st.mode == SessionMode::P2PHost);
+                    }
+                }
+                if (isHost) netMgr.BroadcastSettings();
+            } else if (name == "MBCoop_Lobby_Challenges") {
+                ui::OpenModalTab(ui::CoopModalTab::Challenges);
             }
             return; // Suppress original cloned button's listener
         }
@@ -485,7 +589,16 @@ void TryInjectMainMenuButtons(Il2CppObject* mainMenuObj) {
 }
 
 void Hook_MenuCamera_Update(Il2CppObject* self, const MethodInfo* method) {
-    if (orig_MenuCamera_Update) {
+    bool inCampfire = false;
+    {
+        auto& st = CoopState::Get();
+        std::lock_guard<std::mutex> lock(st.mutex);
+        inCampfire = st.in3DCampfireLobby;
+    }
+
+    // While inside our 3D Campfire Lobby, pause MenuCamera's default lerp so it never pulls the
+    // camera away from the close-up roaring campfire framing!
+    if (!inCampfire && orig_MenuCamera_Update) {
         orig_MenuCamera_Update(self, method);
     }
     if (self) {
@@ -495,7 +608,6 @@ void Hook_MenuCamera_Update(Il2CppObject* self, const MethodInfo* method) {
         Il2CppObject* mm = il2cpp::FindObjectOfTypeByClass(c_MainMenu);
         if (mm) TryInjectMainMenuButtons(mm);
     }
-    // Runs AFTER MenuCamera's own Update so our 3D Campfire Lobby camera framing holds cleanly!
     lobby3d::TickCampfireLobbyOnMainThread(BuildLobbyRefs());
 }
 
@@ -1045,11 +1157,16 @@ bool InstallGameHooks() {
         f_MainMenu_btnPlay          = il2cpp::FindField(c_MainMenu, "btnPlay");
         f_MainMenu_tabMenu          = il2cpp::FindField(c_MainMenu, "tabMenu");
         f_MainMenu_tabCharacters    = il2cpp::FindField(c_MainMenu, "tabCharacters");
+        f_MainMenu_blockRaycast     = il2cpp::FindField(c_MainMenu, "blockRaycastOverlay");
         f_MainMenu_menuCamera       = il2cpp::FindField(c_MainMenu, "menuCamera");
         m_MainMenu_GoToMapSelection = il2cpp::FindMethod(c_MainMenu, "GoToMapSelection", 0);
         m_MainMenu_GoToMenu         = il2cpp::FindMethod(c_MainMenu, "GoToMenu", 0);
     }
-    if (cMenuCam) f_MenuCamera_camera = il2cpp::FindField(cMenuCam, "camera");
+    if (cMenuCam) {
+        f_MenuCamera_camera       = il2cpp::FindField(cMenuCam, "camera");
+        f_MenuCamera_charSelectTf = il2cpp::FindField(cMenuCam, "characterSelectionTransform");
+        m_MenuCamera_GoToMain     = il2cpp::FindMethod(cMenuCam, "GoToMain", 0);
+    }
     if (c_MenuVisuals) f_MenuVisuals_sunLight = il2cpp::FindField(c_MenuVisuals, "sunLight");
     if (cPauseUi) f_PauseUi_main = il2cpp::FindField(cPauseUi, "main");
     if (c_CharacterMenu) {
@@ -1104,6 +1221,11 @@ bool InstallGameHooks() {
         installed += HookMethod(il2cpp::FindNonGenericMethod(c_UnityButton, "Press", 0),
                                 reinterpret_cast<void*>(&Hook_Button_Press),
                                 orig_Button_Press, "UnityEngine.UI.Button::Press") ? 1 : 0;
+    }
+    if (Il2CppClass* cWinMgr = il2cpp::FindClass(asmName, "", "WindowManager")) {
+        installed += HookMethod(il2cpp::FindMethod(cWinMgr, "RefreshCursor", 0),
+                                reinterpret_cast<void*>(&Hook_WindowManager_RefreshCursor),
+                                orig_WindowMgr_RefreshCursor, "WindowManager::RefreshCursor") ? 1 : 0;
     }
 
     installed += HookMethod(il2cpp::FindMethod(cMyPlayer, "Update", 0),

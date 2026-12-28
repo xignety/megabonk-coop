@@ -17,7 +17,12 @@ struct LobbyRuntimeRefs {
 
     il2cpp::Il2CppFieldInfo* fMainMenuTabMenu = nullptr;
     il2cpp::Il2CppFieldInfo* fMainMenuTabCharacters = nullptr;
+    il2cpp::Il2CppFieldInfo* fMainMenuBtnPlay = nullptr;
+    il2cpp::Il2CppFieldInfo* fMainMenuBtnQuests = nullptr;
+    il2cpp::Il2CppFieldInfo* fMainMenuBtnShop = nullptr;
+    il2cpp::Il2CppFieldInfo* fMainMenuBlockRaycast = nullptr;
     il2cpp::Il2CppFieldInfo* fMenuCameraCamera = nullptr;
+    il2cpp::Il2CppFieldInfo* fMenuCameraCharSelectTf = nullptr;
     il2cpp::Il2CppFieldInfo* fMenuVisualsSunLight = nullptr;
     il2cpp::Il2CppFieldInfo* fCharDisplayPlayerRenderer = nullptr;
     il2cpp::Il2CppFieldInfo* fCharMenuGridParent = nullptr;
@@ -26,6 +31,7 @@ struct LobbyRuntimeRefs {
 
     const il2cpp::MethodInfo* mMainMenuGoToMapSelection = nullptr;
     const il2cpp::MethodInfo* mMainMenuGoToMenu = nullptr;
+    const il2cpp::MethodInfo* mMenuCameraGoToMain = nullptr;
     const il2cpp::MethodInfo* mCharMenuTryInit = nullptr;
     const il2cpp::MethodInfo* mDataMgrGetCharacterData = nullptr;
     const il2cpp::MethodInfo* mPlayerRendererSetChar = nullptr;

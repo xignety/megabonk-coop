@@ -169,6 +169,9 @@ Il2CppObject* CloneNativeMegabonkButton(Il2CppObject* templateGo,
                                         const char* internalName,
                                         const char* labelText,
                                         Il2CppObject* parentTf = nullptr);
+void SetNativeButtonLabel(Il2CppObject* buttonGo, const char* labelText);
+void SetRectTransformNormalizedBox(Il2CppObject* go, Vec2 anchorMin, Vec2 anchorMax);
+void SetCursorUnlockedAndVisible(bool unlockedAndVisible);
 
 // Transform, Camera, Light & 3D Primitive helpers
 bool GetComponentWorldPosition(Il2CppObject* component, Vec3& outPos, float& outYawDeg);

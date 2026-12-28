@@ -108,6 +108,23 @@ struct SlotPoseProps {
     Vec3 animPropBaseEuler{};
 };
 
+struct NativeLobbyButtons {
+    Il2CppObject* btnBack = nullptr;
+    Il2CppObject* btnHost = nullptr;
+    Il2CppObject* btnJoin = nullptr;
+    Il2CppObject* btnSharedXp = nullptr;
+    Il2CppObject* btnSharedItems = nullptr;
+    Il2CppObject* btnChallenges = nullptr;
+    Il2CppObject* btnVoice = nullptr;
+    Il2CppObject* btnPlay = nullptr;
+
+    std::string lastHostLabel;
+    std::string lastJoinLabel;
+    std::string lastXpLabel;
+    std::string lastItemsLabel;
+    std::string lastChallLabel;
+};
+
 struct CampfireSceneState {
     bool active = false;
 
@@ -122,9 +139,10 @@ struct CampfireSceneState {
     float origBaseYaw = 180.0f;
     bool savedBasePos = false;
 
-    // Native CharacterMenu grid docked into single bottom row
+    // Native CharacterMenu grid docked into single bottom row + native cloned Megabonk lobby buttons
     Il2CppObject* dockedGridGo = nullptr;
     il2cpp::SavedRectLayout savedGridLayout{};
+    NativeLobbyButtons nativeBtns{};
 
     // Stage coordinate basis
     Vec3 stageCenter{};
@@ -308,14 +326,16 @@ void BuildCampfireProps() {
         }
     }
 
-    // 3. Roaring layered stylized low-poly flames (hero focal centerpiece!)
+    // 3. Big roaring layered stylized low-poly flames (hero focal centerpiece!)
     struct FlameSpec { float ox, oy, oz, sx, sy, sz; UnityColor col; float phase, speed; };
     static constexpr FlameSpec kFlames[] = {
-        { 0.00f, 0.42f,  0.00f, 0.36f, 0.68f, 0.36f, {1.00f, 0.94f, 0.50f, 1.0f}, 0.0f, 7.6f},
-        { 0.16f, 0.36f,  0.10f, 0.28f, 0.56f, 0.28f, {1.00f, 0.52f, 0.12f, 1.0f}, 1.3f, 6.4f},
-        {-0.16f, 0.34f, -0.08f, 0.30f, 0.58f, 0.30f, {1.00f, 0.34f, 0.08f, 1.0f}, 2.6f, 8.2f},
-        { 0.04f, 0.58f, -0.05f, 0.22f, 0.46f, 0.22f, {1.00f, 0.76f, 0.24f, 1.0f}, 3.9f, 9.1f},
-        {-0.08f, 0.52f,  0.10f, 0.18f, 0.40f, 0.18f, {1.00f, 0.60f, 0.16f, 1.0f}, 5.1f, 7.1f}
+        { 0.00f, 0.48f,  0.00f, 0.42f, 0.84f, 0.42f, {1.00f, 0.96f, 0.56f, 1.0f}, 0.0f, 7.6f},
+        { 0.18f, 0.40f,  0.12f, 0.34f, 0.68f, 0.34f, {1.00f, 0.56f, 0.14f, 1.0f}, 1.3f, 6.4f},
+        {-0.18f, 0.38f, -0.10f, 0.35f, 0.70f, 0.35f, {1.00f, 0.36f, 0.08f, 1.0f}, 2.6f, 8.2f},
+        { 0.05f, 0.68f, -0.06f, 0.26f, 0.56f, 0.26f, {1.00f, 0.80f, 0.26f, 1.0f}, 3.9f, 9.1f},
+        {-0.09f, 0.60f,  0.12f, 0.22f, 0.48f, 0.22f, {1.00f, 0.64f, 0.18f, 1.0f}, 5.1f, 7.1f},
+        { 0.12f, 0.54f, -0.14f, 0.20f, 0.46f, 0.20f, {1.00f, 0.46f, 0.10f, 1.0f}, 2.1f, 8.8f},
+        {-0.14f, 0.44f,  0.14f, 0.24f, 0.52f, 0.24f, {1.00f, 0.72f, 0.22f, 1.0f}, 4.4f, 6.9f}
     };
     for (const auto& fs : kFlames) {
         Vec3 fp{c.x + fs.ox, c.y + fs.oy, c.z + fs.oz};
@@ -327,22 +347,22 @@ void BuildCampfireProps() {
 
     // 4. Warm flickering dynamic Unity Point Light centered above the campfire
     if (auto* lightAnchor = il2cpp::CreateColoredPrimitive(
-            0, "MBCoop_CampFireLight", Vec3{c.x, c.y + 0.98f, c.z}, Vec3{0, 0, 0},
+            0, "MBCoop_CampFireLight", Vec3{c.x, c.y + 1.05f, c.z}, Vec3{0, 0, 0},
             Vec3{0.01f, 0.01f, 0.01f}, UnityColor{1.0f, 0.55f, 0.15f, 1.0f}, true)) {
         g_scene.staticProps.push_back(lightAnchor);
-        g_scene.fireLightComp = il2cpp::AddPointLightToObject(lightAnchor, UnityColor{1.0f, 0.50f, 0.16f, 1.0f}, 3.6f);
+        g_scene.fireLightComp = il2cpp::AddPointLightToObject(lightAnchor, UnityColor{1.0f, 0.50f, 0.16f, 1.0f}, 4.2f);
     }
 
-    // 5. Rising floating embers (12 sparks drifting up past the heroes)
-    for (int i = 0; i < 12; ++i) {
+    // 5. Rising floating embers (16 sparks drifting up past the heroes)
+    for (int i = 0; i < 16; ++i) {
         EmberProp e;
-        e.phase = static_cast<float>(i) * 0.52f;
-        e.radius = 0.18f + 0.05f * (i % 4);
+        e.phase = static_cast<float>(i) * 0.42f;
+        e.radius = 0.20f + 0.05f * (i % 4);
         e.speed = 0.62f + 0.14f * (i % 3);
-        e.angle = static_cast<float>(i) * 1.10f;
-        e.go = il2cpp::CreateColoredPrimitive(3, "MBCoop_CampEmber", Vec3{c.x, c.y + 0.55f, c.z},
-                                              Vec3{0, 0, 0}, Vec3{0.048f, 0.048f, 0.048f},
-                                              UnityColor{1.0f, 0.74f, 0.26f, 1.0f}, true);
+        e.angle = static_cast<float>(i) * 0.95f;
+        e.go = il2cpp::CreateColoredPrimitive(3, "MBCoop_CampEmber", Vec3{c.x, c.y + 0.58f, c.z},
+                                              Vec3{0, 0, 0}, Vec3{0.052f, 0.052f, 0.052f},
+                                              UnityColor{1.0f, 0.76f, 0.28f, 1.0f}, true);
         if (e.go) g_scene.embers.push_back(e);
     }
 
@@ -521,16 +541,139 @@ void TryDockNativeCharacterRow(const LobbyRuntimeRefs& refs) {
     }
 }
 
+void DestroyNativeLobbyButtons() {
+    auto killBtn = [](Il2CppObject*& btn) {
+        if (btn) {
+            il2cpp::DestroyUnityObject(btn);
+            btn = nullptr;
+        }
+    };
+    killBtn(g_scene.nativeBtns.btnBack);
+    killBtn(g_scene.nativeBtns.btnHost);
+    killBtn(g_scene.nativeBtns.btnJoin);
+    killBtn(g_scene.nativeBtns.btnSharedXp);
+    killBtn(g_scene.nativeBtns.btnSharedItems);
+    killBtn(g_scene.nativeBtns.btnChallenges);
+    killBtn(g_scene.nativeBtns.btnVoice);
+    killBtn(g_scene.nativeBtns.btnPlay);
+    g_scene.nativeBtns.lastHostLabel.clear();
+    g_scene.nativeBtns.lastJoinLabel.clear();
+    g_scene.nativeBtns.lastXpLabel.clear();
+    g_scene.nativeBtns.lastItemsLabel.clear();
+    g_scene.nativeBtns.lastChallLabel.clear();
+}
+
+void SpawnNativeLobbyButtons(const LobbyRuntimeRefs& refs, Il2CppObject* canvasTf) {
+    DestroyNativeLobbyButtons();
+    if (!refs.mainMenu || !canvasTf) return;
+
+    auto readBtnGo = [&](il2cpp::Il2CppFieldInfo* fld) -> Il2CppObject* {
+        if (!fld) return nullptr;
+        void* p = nullptr;
+        if (!il2cpp::ReadPtrField(refs.mainMenu, fld, &p) || !p) return nullptr;
+        return AsGameObject(static_cast<Il2CppObject*>(p));
+    };
+
+    Il2CppObject* playTpl  = readBtnGo(refs.fMainMenuBtnPlay);
+    Il2CppObject* smallTpl = readBtnGo(refs.fMainMenuBtnQuests);
+    if (!smallTpl) smallTpl = readBtnGo(refs.fMainMenuBtnShop);
+    if (!smallTpl) smallTpl = playTpl;
+    if (!playTpl)  playTpl  = smallTpl;
+    if (!smallTpl) return;
+
+    auto makeBtn = [&](Il2CppObject* tpl, const char* name, const char* label,
+                       il2cpp::Vec2 aMin, il2cpp::Vec2 aMax) -> Il2CppObject* {
+        Il2CppObject* b = il2cpp::CloneNativeMegabonkButton(tpl, name, label, canvasTf);
+        if (b) il2cpp::SetRectTransformNormalizedBox(b, aMin, aMax);
+        return b;
+    };
+
+    // Exact native Megabonk buttons docked neatly along the top edge (zero separate overlay windows!)
+    g_scene.nativeBtns.btnBack        = makeBtn(smallTpl, "MBCoop_Lobby_Back",        "BACK",         {0.015f, 0.910f}, {0.105f, 0.972f});
+    g_scene.nativeBtns.btnHost        = makeBtn(smallTpl, "MBCoop_Lobby_Host",        "HOST LOBBY",   {0.115f, 0.910f}, {0.260f, 0.972f});
+    g_scene.nativeBtns.btnJoin        = makeBtn(smallTpl, "MBCoop_Lobby_Join",        "JOIN LOBBY",   {0.270f, 0.910f}, {0.405f, 0.972f});
+    g_scene.nativeBtns.btnSharedXp    = makeBtn(smallTpl, "MBCoop_Lobby_SharedXp",    "XP SHARE: ON", {0.420f, 0.910f}, {0.555f, 0.972f});
+    g_scene.nativeBtns.btnSharedItems = makeBtn(smallTpl, "MBCoop_Lobby_SharedItems", "ITEMS: ON",    {0.565f, 0.910f}, {0.695f, 0.972f});
+    g_scene.nativeBtns.btnChallenges  = makeBtn(smallTpl, "MBCoop_Lobby_Challenges",  "CHALLENGES",   {0.705f, 0.910f}, {0.845f, 0.972f});
+    g_scene.nativeBtns.btnVoice       = makeBtn(smallTpl, "MBCoop_Lobby_Voice",       "VOICE CHAT",   {0.855f, 0.910f}, {0.985f, 0.972f});
+
+    // Primary native Megabonk PLAY button sitting right above the bottom-right of the character row!
+    g_scene.nativeBtns.btnPlay        = makeBtn(playTpl,  "MBCoop_Lobby_Play",        "SELECT MAP",   {0.805f, 0.145f}, {0.985f, 0.222f});
+
+    if (g_scene.nativeBtns.btnBack && g_scene.nativeBtns.btnPlay) {
+        auto& st = CoopState::Get();
+        std::lock_guard<std::mutex> lock(st.mutex);
+        st.nativeLobbyUiActive = true;
+    }
+}
+
+void SyncNativeLobbyButtonLabels() {
+    if (!g_scene.nativeBtns.btnHost) return;
+
+    SessionMode mode = SessionMode::Offline;
+    bool sharedXp = true;
+    bool sharedItems = true;
+    bool challOn = true;
+    {
+        auto& st = CoopState::Get();
+        std::lock_guard<std::mutex> lock(st.mutex);
+        mode = st.mode;
+        sharedXp = st.settings.sharedXp;
+        sharedItems = st.settings.sharedItems;
+        challOn = st.settings.coopChallengesEnabled;
+    }
+
+    std::string hostLbl = (mode == SessionMode::P2PHost) ? "COPY CODE"
+                        : (mode == SessionMode::P2PClient ? "IN LOBBY" : "HOST LOBBY");
+    std::string joinLbl = (mode == SessionMode::Offline) ? "JOIN LOBBY" : "LEAVE";
+    std::string xpLbl   = sharedXp ? "XP SHARE: ON" : "XP SHARE: OFF";
+    std::string itmLbl  = sharedItems ? "ITEMS: ON" : "ITEMS: OFF";
+    std::string chLbl   = challOn ? "CHALLENGES: ON" : "CHALLENGES: OFF";
+
+    if (hostLbl != g_scene.nativeBtns.lastHostLabel) {
+        il2cpp::SetNativeButtonLabel(g_scene.nativeBtns.btnHost, hostLbl.c_str());
+        g_scene.nativeBtns.lastHostLabel = hostLbl;
+    }
+    if (joinLbl != g_scene.nativeBtns.lastJoinLabel) {
+        il2cpp::SetNativeButtonLabel(g_scene.nativeBtns.btnJoin, joinLbl.c_str());
+        g_scene.nativeBtns.lastJoinLabel = joinLbl;
+    }
+    if (xpLbl != g_scene.nativeBtns.lastXpLabel) {
+        il2cpp::SetNativeButtonLabel(g_scene.nativeBtns.btnSharedXp, xpLbl.c_str());
+        g_scene.nativeBtns.lastXpLabel = xpLbl;
+    }
+    if (itmLbl != g_scene.nativeBtns.lastItemsLabel) {
+        il2cpp::SetNativeButtonLabel(g_scene.nativeBtns.btnSharedItems, itmLbl.c_str());
+        g_scene.nativeBtns.lastItemsLabel = itmLbl;
+    }
+    if (chLbl != g_scene.nativeBtns.lastChallLabel) {
+        il2cpp::SetNativeButtonLabel(g_scene.nativeBtns.btnChallenges, chLbl.c_str());
+        g_scene.nativeBtns.lastChallLabel = chLbl;
+    }
+}
+
 void EnterCampfireLobby(const LobbyRuntimeRefs& refs) {
     if (g_scene.active) return;
 
-    // 1. Hide Megabonk's Main Menu buttons panel cleanly
+    // 1. Hide Megabonk's Main Menu buttons panel & any raycast blocker overlay cleanly
+    Il2CppObject* canvasTf = nullptr;
     if (refs.mainMenu && refs.fMainMenuTabMenu) {
         void* tabPtr = nullptr;
         if (il2cpp::ReadPtrField(refs.mainMenu, refs.fMainMenuTabMenu, &tabPtr) && tabPtr) {
-            il2cpp::SetGameObjectActive(AsGameObject(static_cast<Il2CppObject*>(tabPtr)), false);
+            Il2CppObject* tabGo = AsGameObject(static_cast<Il2CppObject*>(tabPtr));
+            canvasTf = il2cpp::GetTransformParent(il2cpp::GetGameObjectTransform(tabGo));
+            il2cpp::SetGameObjectActive(tabGo, false);
         }
     }
+    if (refs.mainMenu && refs.fMainMenuBlockRaycast) {
+        void* blkPtr = nullptr;
+        if (il2cpp::ReadPtrField(refs.mainMenu, refs.fMainMenuBlockRaycast, &blkPtr) && blkPtr) {
+            il2cpp::SetGameObjectActive(AsGameObject(static_cast<Il2CppObject*>(blkPtr)), false);
+        }
+    }
+
+    // Immediately keep mouse cursor unlocked & visible (hiding tabMenu triggers WindowManager.RefreshCursor!)
+    il2cpp::SetCursorUnlockedAndVisible(true);
 
     // 2. Dim MenuVisuals.sunLight into rich twilight ambiance matching reference image
     if (refs.cMenuVisuals && refs.fMenuVisualsSunLight) {
@@ -541,7 +684,7 @@ void EnterCampfireLobby(const LobbyRuntimeRefs& refs) {
                 g_scene.sunLightComp = static_cast<Il2CppObject*>(sunPtr);
                 g_scene.savedSun = il2cpp::GetLightColorAndIntensity(
                     g_scene.sunLightComp, g_scene.origSunColor, g_scene.origSunIntensity);
-                il2cpp::SetLightColorAndIntensity(g_scene.sunLightComp, UnityColor{0.16f, 0.25f, 0.52f, 1.0f}, 0.24f);
+                il2cpp::SetLightColorAndIntensity(g_scene.sunLightComp, UnityColor{0.15f, 0.24f, 0.50f, 1.0f}, 0.22f);
             }
         }
     }
@@ -581,19 +724,43 @@ void EnterCampfireLobby(const LobbyRuntimeRefs& refs) {
         }
     }
 
-    float rad = g_scene.stageYaw * (kPi / 180.0f);
-    g_scene.forward = Vec3{std::sin(rad), 0.0f, std::cos(rad)};
-    g_scene.right   = Vec3{std::cos(rad), 0.0f, -std::sin(rad)};
+    // 4. Orient the campfire stage directly toward Megabonk's own CharacterSelection camera angle
+    //    so the campfire & 4 heroes ALWAYS face open air and never clip into terrain!
+    bool gotCamDir = false;
+    Vec3 selCamPos{};
+    float selCamYaw = 0.0f;
+    if (refs.menuCamera && refs.fMenuCameraCharSelectTf) {
+        void* tfPtr = nullptr;
+        if (il2cpp::ReadPtrField(refs.menuCamera, refs.fMenuCameraCharSelectTf, &tfPtr) && tfPtr) {
+            if (il2cpp::GetTransformWorldPosition(static_cast<Il2CppObject*>(tfPtr), selCamPos, selCamYaw)) {
+                float dx = selCamPos.x - g_scene.stageCenter.x;
+                float dz = selCamPos.z - g_scene.stageCenter.z;
+                float len = std::sqrt(dx * dx + dz * dz);
+                if (len > 0.25f) {
+                    g_scene.forward = Vec3{dx / len, 0.0f, dz / len};
+                    gotCamDir = true;
+                }
+            }
+        }
+    }
+    if (!gotCamDir) {
+        float rad = g_scene.stageYaw * (kPi / 180.0f);
+        g_scene.forward = Vec3{std::sin(rad), 0.0f, std::cos(rad)};
+    }
+    // Screen-right when looking from camera toward the campfire & heroes (Unity left-handed cross)
+    g_scene.right = Vec3{-g_scene.forward.z, 0.0f, g_scene.forward.x};
+    g_scene.stageYaw = std::atan2(g_scene.forward.x, g_scene.forward.z) * (180.0f / kPi);
 
-    // Campfire positioned right in the close foreground center so it's the focal point!
+    // Campfire placed right in the close foreground center so it is the unmistakable main focus!
     g_scene.campfireCenter = Vec3{
-        g_scene.stageCenter.x + g_scene.forward.x * 1.48f,
+        g_scene.stageCenter.x + g_scene.forward.x * 1.45f,
         g_scene.stageCenter.y,
-        g_scene.stageCenter.z + g_scene.forward.z * 1.48f
+        g_scene.stageCenter.z + g_scene.forward.z * 1.45f
     };
 
     BuildCampfireProps();
     TryDockNativeCharacterRow(refs);
+    SpawnNativeLobbyButtons(refs, canvasTf);
     g_scene.active = true;
 
     {
@@ -604,32 +771,44 @@ void EnterCampfireLobby(const LobbyRuntimeRefs& refs) {
         st.players[st.localSlot].name = ModConfig::Get().playerName;
     }
 
-    log::Info("Entered close-up 3D Megabonk Campfire Lobby @ (%.2f, %.2f, %.2f)",
-              g_scene.stageCenter.x, g_scene.stageCenter.y, g_scene.stageCenter.z);
+    log::Info("Entered 3D Campfire Lobby @ stage=(%.2f,%.2f,%.2f) fire=(%.2f,%.2f,%.2f) toCam=(%.2f,%.2f) gotSelCam=%d",
+              g_scene.stageCenter.x, g_scene.stageCenter.y, g_scene.stageCenter.z,
+              g_scene.campfireCenter.x, g_scene.campfireCenter.y, g_scene.campfireCenter.z,
+              g_scene.forward.x, g_scene.forward.z, gotCamDir ? 1 : 0);
 }
 
 void UpdateLobbyCharactersAndCamera(const LobbyRuntimeRefs& refs, double now) {
-    // 1. Close-up reference-photo camera framing: campfire big in lower-center foreground,
-    //    4 posing heroes close & clear around the back of the fire!
+    // Always keep the mouse cursor unlocked & visible while inside the Campfire Lobby!
+    il2cpp::SetCursorUnlockedAndVisible(true);
+    SyncNativeLobbyButtonLabels();
+
+    // 1. Intimate close-up campfire framing: roaring fire huge in lower-center foreground,
+    //    4 posing heroes close & clear around the back of the flames!
     Il2CppObject* camObj = nullptr;
-    if (refs.menuCamera && refs.fMenuCameraCamera) {
-        void* camPtr = nullptr;
-        if (il2cpp::ReadPtrField(refs.menuCamera, refs.fMenuCameraCamera, &camPtr) && camPtr) {
-            camObj = static_cast<Il2CppObject*>(camPtr);
-            Il2CppObject* camTf = il2cpp::GetComponentTransform(camObj);
-            if (camTf) {
-                Vec3 camPos{
-                    g_scene.stageCenter.x + g_scene.forward.x * 3.85f,
-                    g_scene.stageCenter.y + 1.24f,
-                    g_scene.stageCenter.z + g_scene.forward.z * 3.85f
-                };
-                Vec3 lookTarget{
-                    g_scene.stageCenter.x + g_scene.forward.x * 0.42f,
-                    g_scene.stageCenter.y + 0.84f,
-                    g_scene.stageCenter.z + g_scene.forward.z * 0.42f
-                };
-                il2cpp::SetTransformWorldPosition(camTf, camPos, g_scene.stageYaw + 180.0f);
-                il2cpp::TransformLookAt(camTf, lookTarget);
+    Vec3 camPos{
+        g_scene.campfireCenter.x + g_scene.forward.x * 2.25f,
+        g_scene.campfireCenter.y + 1.12f,
+        g_scene.campfireCenter.z + g_scene.forward.z * 2.25f
+    };
+    Vec3 lookTarget{
+        g_scene.campfireCenter.x - g_scene.forward.x * 0.65f,
+        g_scene.campfireCenter.y + 0.58f,
+        g_scene.campfireCenter.z - g_scene.forward.z * 0.65f
+    };
+
+    if (refs.menuCamera) {
+        if (Il2CppObject* menuCamTf = il2cpp::GetComponentTransform(refs.menuCamera)) {
+            il2cpp::SetTransformWorldPosition(menuCamTf, camPos, g_scene.stageYaw + 180.0f);
+            il2cpp::TransformLookAt(menuCamTf, lookTarget);
+        }
+        if (refs.fMenuCameraCamera) {
+            void* camPtr = nullptr;
+            if (il2cpp::ReadPtrField(refs.menuCamera, refs.fMenuCameraCamera, &camPtr) && camPtr) {
+                camObj = static_cast<Il2CppObject*>(camPtr);
+                if (Il2CppObject* camTf = il2cpp::GetComponentTransform(camObj)) {
+                    il2cpp::SetTransformWorldPosition(camTf, camPos, g_scene.stageYaw + 180.0f);
+                    il2cpp::TransformLookAt(camTf, lookTarget);
+                }
             }
         }
     }
@@ -648,10 +827,9 @@ void UpdateLobbyCharactersAndCamera(const LobbyRuntimeRefs& refs, double now) {
         active[localSlot] = true;
     }
 
-    // Tight semicircle closely hugging the back of the campfire (matches reference photo!)
-    static constexpr float kSlotR[kMaxPlayers]   = {-1.48f, -0.52f,  0.52f,  1.48f};
-    static constexpr float kSlotF[kMaxPlayers]   = { 0.26f, -0.14f, -0.14f,  0.26f};
-    static constexpr float kSlotYaw[kMaxPlayers] = { 28.0f,  10.0f, -10.0f, -28.0f};
+    // Slot 0 (local player) sits center-left right behind the fire; Slots 1, 2, 3 fill symmetrically!
+    static constexpr float kSlotR[kMaxPlayers] = {-0.52f,  0.52f, -1.45f,  1.45f};
+    static constexpr float kSlotF[kMaxPlayers] = {-0.15f, -0.15f,  0.35f,  0.35f};
 
     std::array<bool, kMaxPlayers> vis{};
     std::array<float, kMaxPlayers> sx{};
@@ -665,7 +843,10 @@ void UpdateLobbyCharactersAndCamera(const LobbyRuntimeRefs& refs, double now) {
             g_scene.stageCenter.y,
             g_scene.stageCenter.z + g_scene.right.z * kSlotR[i] + g_scene.forward.z * kSlotF[i]
         };
-        float slotYaw = g_scene.stageYaw + kSlotYaw[i];
+        // Face warmly toward the campfire in front of each hero
+        float toFireX = g_scene.campfireCenter.x - slotPos.x;
+        float toFireZ = g_scene.campfireCenter.z - slotPos.z;
+        float slotYaw = std::atan2(toFireX, toFireZ) * (180.0f / kPi);
         CampfirePose pose = GetPoseForCharacter(charIds[i]);
 
         if (i == localSlot && g_scene.baseRenderer) {
@@ -745,6 +926,9 @@ const char* GetCharacterCampfirePoseLabel(int32_t characterId) {
 }
 
 void TeardownCampfireLobbyOnMainThread(const LobbyRuntimeRefs& refs, bool restoreMainMenuTab) {
+    // Destroy all cloned native Megabonk lobby buttons
+    DestroyNativeLobbyButtons();
+
     // Restore Megabonk's native CharacterMenu portrait grid back to its exact original layout
     if (g_scene.dockedGridGo) {
         il2cpp::RestoreDockedGrid(g_scene.dockedGridGo, g_scene.savedGridLayout);
@@ -784,6 +968,10 @@ void TeardownCampfireLobbyOnMainThread(const LobbyRuntimeRefs& refs, bool restor
     g_scene.savedSun = false;
 
     if (restoreMainMenuTab && refs.mainMenu) {
+        if (refs.menuCamera && refs.mMenuCameraGoToMain && refs.mMenuCameraGoToMain->methodPointer) {
+            using FnVoid = void (*)(Il2CppObject*, const MethodInfo*);
+            reinterpret_cast<FnVoid>(refs.mMenuCameraGoToMain->methodPointer)(refs.menuCamera, refs.mMenuCameraGoToMain);
+        }
         if (refs.mMainMenuGoToMenu && refs.mMainMenuGoToMenu->methodPointer) {
             using FnVoid = void (*)(Il2CppObject*, const MethodInfo*);
             reinterpret_cast<FnVoid>(refs.mMainMenuGoToMenu->methodPointer)(refs.mainMenu, refs.mMainMenuGoToMenu);
@@ -800,6 +988,7 @@ void TeardownCampfireLobbyOnMainThread(const LobbyRuntimeRefs& refs, bool restor
     std::lock_guard<std::mutex> lock(st.mutex);
     st.in3DCampfireLobby = false;
     st.nativeCharRowDocked = false;
+    st.nativeLobbyUiActive = false;
     for (uint8_t i = 0; i < kMaxPlayers; ++i) st.lobbySlotVisible[i] = false;
 }
 

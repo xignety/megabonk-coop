@@ -135,13 +135,33 @@ void Render3DCampfireLobbyHud(const CoopState& snap) {
         bg->AddText(ImVec2(px - sz2.x * 0.5f, tl.y + 6.0f + sz1.y), IM_COL32(238, 232, 216, 235), subLine);
     }
 
+    // B) When real cloned Megabonk native Unity buttons are active, draw ZERO ImGui windows!
+    // Only show a clean floating lobby-code badge right below the top bar when actively hosting.
+    if (snap.nativeLobbyUiActive) {
+        if (snap.mode == SessionMode::P2PHost) {
+            const std::string& code = !snap.p2pInternetCode.empty() ? snap.p2pInternetCode : snap.p2pLanCode;
+            if (!code.empty()) {
+                char codeLine[96];
+                std::snprintf(codeLine, sizeof(codeLine), "LOBBY CODE: %s  (click COPY CODE)", code.c_str());
+                ImVec2 csz = ImGui::CalcTextSize(codeLine);
+                float cx = io.DisplaySize.x * 0.5f;
+                float cy = io.DisplaySize.y * 0.112f;
+                ImVec2 ctl(cx - csz.x * 0.5f - 12.0f, cy - csz.y * 0.5f - 4.0f);
+                ImVec2 cbr(cx + csz.x * 0.5f + 12.0f, cy + csz.y * 0.5f + 4.0f);
+                DrawMegabonkBox(bg, ctl, cbr, IM_COL32(245, 197, 39, 235), IM_COL32(13, 12, 18, 210));
+                bg->AddText(ImVec2(cx - csz.x * 0.5f, cy - csz.y * 0.5f), IM_COL32(245, 197, 39, 255), codeLine);
+            }
+        }
+        return;
+    }
+
     auto& st = CoopState::Get();
     auto& cfg = ModConfig::Get();
     auto& netMgr = net::NetManager::Get();
     bool isHost = (snap.mode == SessionMode::P2PHost);
     bool isOnline = (snap.mode != SessionMode::Offline);
 
-    // B) Crisp Top Megabonk Lobby Header Bar (P2P Host/Join, Code, Toggles, Voice, Back)
+    // Fallback ImGui controls ONLY if native cloned Unity lobby buttons failed to spawn
     float topW = std::min(1060.0f, io.DisplaySize.x - 32.0f);
     ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - topW) * 0.5f, 12.0f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(topW, 0.0f), ImGuiCond_Always);
@@ -691,6 +711,7 @@ void RenderCoopOverlay(CoopModalTab modalTab) {
         snap.inMainMenu = st.inMainMenu;
         snap.in3DCampfireLobby = st.in3DCampfireLobby;
         snap.nativeCharRowDocked = st.nativeCharRowDocked;
+        snap.nativeLobbyUiActive = st.nativeLobbyUiActive;
         snap.isGamePaused = st.isGamePaused;
         snap.fullMapOpen = st.fullMapOpen;
         snap.settings = st.settings;

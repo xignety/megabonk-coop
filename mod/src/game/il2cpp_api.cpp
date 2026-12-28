@@ -72,6 +72,10 @@ const MethodInfo* g_gridSetConstraintCount = nullptr;
 const MethodInfo* g_layoutGetChildAlign = nullptr;
 const MethodInfo* g_layoutSetChildAlign = nullptr;
 
+Il2CppClass* g_cCursor = nullptr;
+const MethodInfo* g_cursorSetLockState = nullptr;
+const MethodInfo* g_cursorSetVisible = nullptr;
+
 Il2CppClass* g_cTmpText = nullptr;
 const MethodInfo* g_tmpSetText = nullptr;
 Il2CppClass* g_cLocalizeStringEvent = nullptr;
@@ -188,6 +192,12 @@ void EnsureUnityHelpers() {
     if (cLayoutGrp) {
         g_layoutGetChildAlign = FindNonGenericMethod(cLayoutGrp, "get_childAlignment", 0);
         g_layoutSetChildAlign = FindNonGenericMethod(cLayoutGrp, "set_childAlignment", 1);
+    }
+
+    g_cCursor = FindClass(coreImg, "UnityEngine", "Cursor");
+    if (g_cCursor) {
+        g_cursorSetLockState = FindNonGenericMethod(g_cCursor, "set_lockState", 1);
+        g_cursorSetVisible   = FindNonGenericMethod(g_cCursor, "set_visible", 1);
     }
 
     g_cTmpText = FindClass("Unity.TextMeshPro.dll", "TMPro", "TMP_Text");
@@ -537,17 +547,57 @@ Il2CppObject* CloneNativeMegabonkButton(Il2CppObject* templateGo,
     }
 
     // Set the native TextMeshPro label text
-    if (g_cTmpText && g_tmpSetText && g_tmpSetText->methodPointer) {
-        Il2CppObject* tmp = GetComponentInChildrenByClass(cloneGo, g_cTmpText, true);
-        if (tmp) {
-            using FnSetText = void (*)(Il2CppObject*, Il2CppString*, const MethodInfo*);
-            auto setText = reinterpret_cast<FnSetText>(g_tmpSetText->methodPointer);
-            setText(tmp, g_api.string_new(labelText), g_tmpSetText);
-        }
-    }
+    SetNativeButtonLabel(cloneGo, labelText);
 
     log::Info("Cloned native Megabonk button '%s' -> label '%s'", internalName, labelText);
     return cloneGo;
+}
+
+void SetNativeButtonLabel(Il2CppObject* buttonGo, const char* labelText) {
+    EnsureUnityHelpers();
+    if (!buttonGo || !labelText || !g_cTmpText || !g_tmpSetText || !g_tmpSetText->methodPointer) return;
+    Il2CppObject* tmp = GetComponentInChildrenByClass(buttonGo, g_cTmpText, true);
+    if (tmp) {
+        using FnSetText = void (*)(Il2CppObject*, Il2CppString*, const MethodInfo*);
+        auto setText = reinterpret_cast<FnSetText>(g_tmpSetText->methodPointer);
+        setText(tmp, g_api.string_new(labelText), g_tmpSetText);
+    }
+}
+
+void SetRectTransformNormalizedBox(Il2CppObject* go, Vec2 anchorMin, Vec2 anchorMax) {
+    EnsureUnityHelpers();
+    if (!go || !g_cRectTransform) return;
+    Il2CppObject* rt = GetComponentInChildrenByClass(go, g_cRectTransform, true);
+    if (!rt) return;
+
+    using FnSetVec2 = void (*)(Il2CppObject*, Vec2, const MethodInfo*);
+    if (g_rtSetAnchorMin && g_rtSetAnchorMin->methodPointer) {
+        reinterpret_cast<FnSetVec2>(g_rtSetAnchorMin->methodPointer)(rt, anchorMin, g_rtSetAnchorMin);
+    }
+    if (g_rtSetAnchorMax && g_rtSetAnchorMax->methodPointer) {
+        reinterpret_cast<FnSetVec2>(g_rtSetAnchorMax->methodPointer)(rt, anchorMax, g_rtSetAnchorMax);
+    }
+    if (g_rtSetOffsetMin && g_rtSetOffsetMin->methodPointer) {
+        reinterpret_cast<FnSetVec2>(g_rtSetOffsetMin->methodPointer)(rt, Vec2{0.0f, 0.0f}, g_rtSetOffsetMin);
+    }
+    if (g_rtSetOffsetMax && g_rtSetOffsetMax->methodPointer) {
+        reinterpret_cast<FnSetVec2>(g_rtSetOffsetMax->methodPointer)(rt, Vec2{0.0f, 0.0f}, g_rtSetOffsetMax);
+    }
+    SetTransformLocalScale(rt, Vec3{1.0f, 1.0f, 1.0f});
+}
+
+void SetCursorUnlockedAndVisible(bool unlockedAndVisible) {
+    EnsureUnityHelpers();
+    if (unlockedAndVisible) {
+        if (g_cursorSetLockState && g_cursorSetLockState->methodPointer) {
+            using FnSetLock = void (*)(int32_t, const MethodInfo*);
+            reinterpret_cast<FnSetLock>(g_cursorSetLockState->methodPointer)(0, g_cursorSetLockState); // CursorLockMode.None
+        }
+        if (g_cursorSetVisible && g_cursorSetVisible->methodPointer) {
+            using FnSetVis = void (*)(bool, const MethodInfo*);
+            reinterpret_cast<FnSetVis>(g_cursorSetVisible->methodPointer)(true, g_cursorSetVisible);
+        }
+    }
 }
 
 bool GetTransformWorldPosition(Il2CppObject* transform, Vec3& outPos, float& outYawDeg) {
