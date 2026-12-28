@@ -4,7 +4,6 @@
 #include "game/coop_challenges.h"
 #include "game/megabonk_enums.h"
 #include "net/net_manager.h"
-#include "ui/dx11_hook.h"
 #include "voice/voice_chat.h"
 
 #include <imgui.h>
@@ -70,33 +69,593 @@ void DrawDirectionalArrow(ImDrawList* dl, ImVec2 center, float yawDeg, float siz
     dl->AddTriangle(tip, left, right, IM_COL32(10, 12, 18, 255), 1.5f);
 }
 
+// Persistent form buffers shared across the integrated Main Menu dock and in-game modals
+struct UiFormBuffers {
+    bool inited = false;
+    char nameBuf[24] = {};
+    char directIpBuf[64] = {};
+    char lobbyNameBuf[32] = {};
+    char joinCodeBuf[32] = {};
+    char chatInputBuf[128] = {};
+
+    void EnsureInit() {
+        if (inited) return;
+        const auto& cfg = ModConfig::Get();
+        std::strncpy(nameBuf, cfg.playerName.c_str(), sizeof(nameBuf) - 1);
+        std::strncpy(directIpBuf, cfg.directIp.c_str(), sizeof(directIpBuf) - 1);
+        std::strncpy(lobbyNameBuf, cfg.defaultLobbyName.c_str(), sizeof(lobbyNameBuf) - 1);
+        inited = true;
+    }
+};
+
+UiFormBuffers& Forms() {
+    static UiFormBuffers f;
+    f.EnsureInit();
+    return f;
+}
+
+// =========================================================================
+// REUSABLE SECTION RENDERERS (used in both Main Menu Dock & In-Game Hub)
+// =========================================================================
+
+void RenderLobbySection(bool compact) {
+    auto& cfg = ModConfig::Get();
+    auto& st = CoopState::Get();
+    auto& netMgr = net::NetManager::Get();
+    auto& forms = Forms();
+
+    SessionMode mode;
+    std::string status, inetCode, lanCode, natStatus;
+    {
+        std::lock_guard<std::mutex> lock(st.mutex);
+        mode = st.mode;
+        status = st.connectionStatus;
+        inetCode = st.p2pInternetCode;
+        lanCode = st.p2pLanCode;
+        natStatus = st.natStatus;
+    }
+    bool isHost = (mode == SessionMode::P2PHost);
+    bool isOnline = (mode != SessionMode::Offline);
+
+    // Status Banner
+    ImGui::TextColored(isOnline ? ImVec4(0.32f, 0.96f, 0.60f, 1.0f) : ImVec4(0.75f, 0.82f, 0.92f, 1.0f),
+                       "%s", status.c_str());
+    if (isOnline) {
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.68f, 0.18f, 0.22f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.84f, 0.24f, 0.28f, 1.0f));
+        if (ImGui::SmallButton("Leave Squad")) {
+            netMgr.Disconnect();
+        }
+        ImGui::PopStyleColor(2);
+    }
+
+    if (isHost) {
+        ImGui::TextDisabled("%s", natStatus.c_str());
+        if (!inetCode.empty()) {
+            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), "Internet Code: %s", inetCode.c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Copy##Inet")) {
+                ImGui::SetClipboardText(inetCode.c_str());
+            }
+        }
+        if (!lanCode.empty()) {
+            ImGui::TextColored(ImVec4(0.50f, 0.90f, 1.0f, 1.0f), "LAN/VPN Code:  %s", lanCode.c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Copy##Lan")) {
+                ImGui::SetClipboardText(lanCode.c_str());
+            }
+        }
+        ImGui::Separator();
+    }
+
+    // Player Name & UPnP
+    ImGui::SetNextItemWidth(compact ? 170.0f : 220.0f);
+    if (ImGui::InputText("Player Name", forms.nameBuf, sizeof(forms.nameBuf))) {
+        cfg.playerName = forms.nameBuf;
+    }
+    if (!compact) ImGui::SameLine();
+    ImGui::Checkbox("Auto-UPnP Port Forward", &cfg.autoUpnp);
+
+    ImGui::Separator();
+
+    // 1. Host P2P Lobby
+    ImGui::TextColored(ImVec4(0.45f, 0.86f, 1.0f, 1.0f), "HOST CO-OP LOBBY (Up to 4 Players)");
+    ImGui::SetNextItemWidth(compact ? 160.0f : 200.0f);
+    if (ImGui::InputText("Lobby Name", forms.lobbyNameBuf, sizeof(forms.lobbyNameBuf))) {
+        cfg.defaultLobbyName = forms.lobbyNameBuf;
+    }
+    ImGui::SameLine();
+    int hPort = cfg.hostPort;
+    ImGui::SetNextItemWidth(76.0f);
+    if (ImGui::InputInt("Port##Host", &hPort, 0, 0)) {
+        cfg.hostPort = static_cast<uint16_t>(std::clamp(hPort, 1, 65535));
+    }
+
+    ImGui::Checkbox("Public (Visible in Lobby Browser)", &cfg.defaultLobbyPublic);
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.56f, 0.36f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.72f, 0.46f, 1.0f));
+    if (ImGui::Button("Start P2P Lobby", ImVec2(-1.0f, 30.0f))) {
+        netMgr.HostP2PLobby(cfg.defaultLobbyName, cfg.hostPort, cfg.defaultLobbyPublic);
+    }
+    ImGui::PopStyleColor(2);
+
+    ImGui::Spacing();
+    ImGui::Separator();
+
+    // 2. Join via Invite Code
+    ImGui::TextColored(ImVec4(0.45f, 0.86f, 1.0f, 1.0f), "JOIN WITH P2P INVITE CODE");
+    ImGui::SetNextItemWidth(compact ? 225.0f : 270.0f);
+    ImGui::InputText("##InviteCode", forms.joinCodeBuf, sizeof(forms.joinCodeBuf), ImGuiInputTextFlags_CharsUppercase);
+    ImGui::SameLine();
+    if (ImGui::Button("Paste")) {
+        const char* clip = ImGui::GetClipboardText();
+        if (clip) {
+            std::strncpy(forms.joinCodeBuf, clip, sizeof(forms.joinCodeBuf) - 1);
+            forms.joinCodeBuf[sizeof(forms.joinCodeBuf) - 1] = '\0';
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Join Code")) {
+        netMgr.JoinByP2PCode(forms.joinCodeBuf);
+    }
+
+    // 3. Built-In P2P Lobby Browser
+    ImGui::Spacing();
+    ImGui::TextColored(ImVec4(0.45f, 0.86f, 1.0f, 1.0f), "OPEN LOBBIES (LAN / Virtual LAN)");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Refresh Lobbies")) {
+        netMgr.RefreshP2PLobbyBrowser();
+    }
+
+    std::vector<LobbySummary> lobbies;
+    {
+        std::lock_guard<std::mutex> lock(st.mutex);
+        lobbies = st.lobbyBrowser;
+    }
+    float tableHeight = compact ? 86.0f : 110.0f;
+    if (ImGui::BeginTable("##IntegratedLobbyTable", 4,
+                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
+                          ImVec2(0, tableHeight))) {
+        ImGui::TableSetupColumn("Lobby");
+        ImGui::TableSetupColumn("Host", ImGuiTableColumnFlags_WidthFixed, 90.0f);
+        ImGui::TableSetupColumn("Squad", ImGuiTableColumnFlags_WidthFixed, 46.0f);
+        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 52.0f);
+        ImGui::TableHeadersRow();
+
+        for (size_t idx = 0; idx < lobbies.size(); ++idx) {
+            const auto& l = lobbies[idx];
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn(); ImGui::Text("%s %s%s", l.name.c_str(),
+                                                  l.sharedXp ? "[XP]" : "",
+                                                  l.sharedItems ? "[Items]" : "");
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(l.hostName.c_str());
+            ImGui::TableNextColumn(); ImGui::Text("%u/%u", l.playerCount, l.maxPlayers);
+            ImGui::TableNextColumn();
+            ImGui::PushID(static_cast<int>(idx));
+            if (ImGui::SmallButton("Join")) {
+                netMgr.ConnectDirect(l.hostIp, l.hostPort, 0);
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+
+    // 4. Direct IP:Port Connection
+    ImGui::Spacing();
+    ImGui::TextColored(ImVec4(0.45f, 0.86f, 1.0f, 1.0f), "DIRECT IP:PORT CONNECTION");
+    ImGui::SetNextItemWidth(compact ? 155.0f : 195.0f);
+    if (ImGui::InputText("##DirectIp", forms.directIpBuf, sizeof(forms.directIpBuf))) {
+        cfg.directIp = forms.directIpBuf;
+    }
+    ImGui::SameLine();
+    int dPort = cfg.directPort;
+    ImGui::SetNextItemWidth(76.0f);
+    if (ImGui::InputInt("##DirectPort", &dPort, 0, 0)) {
+        cfg.directPort = static_cast<uint16_t>(std::clamp(dPort, 1, 65535));
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Connect")) {
+        netMgr.ConnectDirect(cfg.directIp, cfg.directPort, 0);
+    }
+}
+
+void RenderRulesAndChallengesSection() {
+    auto& cfg = ModConfig::Get();
+    auto& st = CoopState::Get();
+    auto& netMgr = net::NetManager::Get();
+
+    SessionMode mode;
+    {
+        std::lock_guard<std::mutex> lock(st.mutex);
+        mode = st.mode;
+    }
+    bool isHost = (mode == SessionMode::P2PHost);
+    bool isOnline = (mode != SessionMode::Offline);
+    bool canEdit = (!isOnline || isHost);
+
+    if (!canEdit) {
+        ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.35f, 1.0f),
+                           "Host controls these toggles (synced to your squad automatically).");
+    }
+
+    bool changed = false;
+    {
+        std::lock_guard<std::mutex> lock(st.mutex);
+        ImGui::BeginDisabled(!canEdit);
+
+        ImGui::TextColored(ImVec4(0.45f, 0.86f, 1.0f, 1.0f), "CO-OP GAMEPLAY TOGGLES");
+        if (ImGui::Checkbox("Shared XP (Everyone gains XP together)", &st.settings.sharedXp)) {
+            cfg.sharedXp = st.settings.sharedXp;
+            changed = true;
+        }
+        if (ImGui::Checkbox("Shared Items (Item pickups go to all friends)", &st.settings.sharedItems)) {
+            cfg.sharedItems = st.settings.sharedItems;
+            changed = true;
+        }
+        if (ImGui::Checkbox("Enable Co-op Challenges", &st.settings.coopChallengesEnabled)) {
+            cfg.coopChallengesEnabled = st.settings.coopChallengesEnabled;
+            changed = true;
+        }
+
+        ImGui::SetNextItemWidth(140.0f);
+        if (ImGui::InputInt("Shared Map Seed", &st.settings.sharedMapSeed)) {
+            changed = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("New Seed")) {
+            st.settings.sharedMapSeed = static_cast<int32_t>(GetTickCount64() & 0x7FFFFFFF);
+            changed = true;
+        }
+
+        ImGui::Separator();
+        ImGui::TextColored(ImVec4(1.0f, 0.84f, 0.35f, 1.0f), "CO-OP CHALLENGES");
+        for (auto& ch : st.challenges) {
+            bool en = ((st.settings.enabledChallengeMask & (1u << ch.id)) != 0);
+            ImGui::PushID(ch.id);
+            if (ImGui::Checkbox("##en", &en)) {
+                if (en) st.settings.enabledChallengeMask |= (1u << ch.id);
+                else st.settings.enabledChallengeMask &= ~(1u << ch.id);
+                ch.enabled = en;
+                changed = true;
+            }
+            ImGui::SameLine();
+            ImVec4 col = ch.completed ? ImVec4(0.35f, 0.95f, 0.55f, 1.0f)
+                       : (ch.failed ? ImVec4(1.0f, 0.40f, 0.40f, 1.0f)
+                                    : ImVec4(0.95f, 0.95f, 0.95f, 1.0f));
+            ImGui::TextColored(col, "%s", ch.title.c_str());
+            ImGui::SameLine();
+            ImGui::TextDisabled("[%u/%u]%s", ch.current, ch.target,
+                                ch.completed ? " DONE" : (ch.failed ? " FAILED" : ""));
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", ch.description.c_str());
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndDisabled();
+    }
+
+    if (changed && isHost) {
+        netMgr.BroadcastSettings();
+    }
+    if (canEdit && ImGui::Button("Reset Challenge Progress")) {
+        challenges::ResetForNewRun();
+        if (isHost) netMgr.SendChallengeEvent(net::ChallengeEventKind::RunStarted);
+    }
+}
+
+void RenderVoiceSection() {
+    auto& cfg = ModConfig::Get();
+    auto& st = CoopState::Get();
+    auto& voiceMgr = voice::VoiceChat::Get();
+
+    ImGui::TextColored(ImVec4(0.45f, 0.86f, 1.0f, 1.0f), "NATIVE IN-GAME VOICE CHAT (WASAPI)");
+    ImGui::TextDisabled("Mic: %s  |  Speaker: %s",
+                        voiceMgr.IsCaptureDeviceReady() ? "Ready" : "Unavailable",
+                        voiceMgr.IsPlaybackDeviceReady() ? "Ready" : "Unavailable");
+    ImGui::Separator();
+
+    ImGui::Checkbox("Enable Voice Chat", &cfg.voiceEnabled);
+    ImGui::SameLine();
+    ImGui::Checkbox("Mute My Mic", &cfg.voiceSelfMuted);
+    ImGui::SliderFloat("Master Volume", &cfg.voiceMasterVolume, 0.0f, 2.0f, "%.2f");
+
+    int modeIdx = cfg.voicePushToTalk ? 0 : 1;
+    if (ImGui::RadioButton("Push-to-Talk", modeIdx == 0)) cfg.voicePushToTalk = true;
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Open Mic (Voice Activity)", modeIdx == 1)) cfg.voicePushToTalk = false;
+
+    if (cfg.voicePushToTalk) {
+        static constexpr int kPttKeys[] = {'V', 'T', VK_CAPITAL, VK_LMENU, VK_XBUTTON1, VK_XBUTTON2};
+        ImGui::SetNextItemWidth(160.0f);
+        if (ImGui::BeginCombo("Talk Key", PttKeyLabel(cfg.voicePttVk))) {
+            for (int vk : kPttKeys) {
+                if (ImGui::Selectable(PttKeyLabel(vk), cfg.voicePttVk == vk)) {
+                    cfg.voicePttVk = vk;
+                }
+            }
+            ImGui::EndCombo();
+        }
+    } else {
+        ImGui::SliderFloat("Voice Sensitivity", &cfg.voiceVadThreshold, 0.005f, 0.15f, "%.3f");
+    }
+
+    float micLvl = std::clamp(voiceMgr.GetLocalMicLevel() * 4.0f, 0.0f, 1.0f);
+    ImGui::PushStyleColor(ImGuiCol_PlotHistogram,
+                          voiceMgr.IsLocalTransmitting() ? ImVec4(0.25f, 0.90f, 0.45f, 1.0f)
+                                                         : ImVec4(0.35f, 0.55f, 0.75f, 1.0f));
+    ImGui::ProgressBar(micLvl, ImVec2(-1.0f, 18.0f),
+                       voiceMgr.IsLocalTransmitting() ? "TRANSMITTING" : "Mic Level");
+    ImGui::PopStyleColor();
+
+    ImGui::Separator();
+    ImGui::TextColored(ImVec4(0.45f, 0.86f, 1.0f, 1.0f), "SQUAD AUDIO MIXER");
+    bool anyRemote = false;
+    {
+        std::lock_guard<std::mutex> lock(st.mutex);
+        for (uint8_t i = 0; i < kMaxPlayers; ++i) {
+            auto& p = st.players[i];
+            if (!p.active || i == st.localSlot) continue;
+            anyRemote = true;
+            ImGui::PushID(200 + i);
+            ImGui::TextColored(SlotColorVec4(i), "%s %s", p.name.c_str(), p.speaking ? "[TALKING]" : "");
+            ImGui::Checkbox("Mute", &p.mutedLocally);
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(150.0f);
+            ImGui::SliderFloat("Volume", &p.localVolume, 0.0f, 2.0f, "%.2f");
+            ImGui::PopID();
+        }
+    }
+    if (!anyRemote) {
+        ImGui::TextDisabled("Friends who join your squad will appear here for volume & mute controls.");
+    }
+}
+
+void RenderMapAndChatSection() {
+    auto& cfg = ModConfig::Get();
+    auto& st = CoopState::Get();
+    auto& netMgr = net::NetManager::Get();
+    auto& forms = Forms();
+
+    ImGui::TextColored(ImVec4(0.45f, 0.86f, 1.0f, 1.0f), "FRIEND MAP & HUD");
+    ImGui::Checkbox("Show Friend Radar Minimap", &cfg.showFriendMinimap);
+    ImGui::SliderFloat("Radar Zoom", &cfg.minimapZoom, 0.4f, 2.5f, "%.2fx");
+    ImGui::SliderFloat("Radar Size", &cfg.minimapSize, 150.0f, 320.0f, "%.0f px");
+    ImGui::Checkbox("Show 3D World Teammate Markers", &cfg.show3DMarkers);
+    ImGui::Checkbox("Show Squad Party HUD", &cfg.showPartyHud);
+
+    if (ImGui::Button("Open Interactive Friend Map")) {
+        SetFullMapOpen(true);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Save Settings")) {
+        cfg.Save("megabonk_coop.ini");
+    }
+
+    ImGui::Separator();
+    ImGui::TextColored(ImVec4(0.45f, 0.86f, 1.0f, 1.0f), "SQUAD CHAT");
+    ImGui::BeginChild("##IntegratedChatScroll", ImVec2(0, 120.0f), true);
+    {
+        std::lock_guard<std::mutex> lock(st.mutex);
+        for (const auto& m : st.chatLog) {
+            ImGui::TextWrapped("[%s]: %s", m.sender.c_str(), m.text.c_str());
+        }
+        if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) {
+            ImGui::SetScrollHereY(1.0f);
+        }
+    }
+    ImGui::EndChild();
+
+    ImGui::SetNextItemWidth(-70.0f);
+    bool enterPressed = ImGui::InputText("##SquadChatInput", forms.chatInputBuf, sizeof(forms.chatInputBuf),
+                                         ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    if ((enterPressed || ImGui::Button("Send")) && forms.chatInputBuf[0] != '\0') {
+        netMgr.SendChatMessage(forms.chatInputBuf);
+        forms.chatInputBuf[0] = '\0';
+    }
+
+    std::string hookSummary;
+    {
+        std::lock_guard<std::mutex> lock(st.mutex);
+        hookSummary = st.hookSummary;
+    }
+    ImGui::TextDisabled("%s", hookSummary.c_str());
+}
+
+void RenderSquadRosterStrip(const CoopState& snap) {
+    ImGui::Separator();
+    int activeCount = 0;
+    for (const auto& p : snap.players) {
+        if (p.active) ++activeCount;
+    }
+    ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.65f, 1.0f), "SQUAD (%d/4)", std::max(1, activeCount));
+
+    for (uint8_t i = 0; i < kMaxPlayers; ++i) {
+        const auto& p = snap.players[i];
+        if (p.active) {
+            ImGui::TextColored(SlotColorVec4(i), "  %u. %s%s%s",
+                               i + 1,
+                               p.speaking ? "[MIC] " : "",
+                               p.name.c_str(),
+                               p.isHost ? " [HOST]" : "");
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s (%ums)", game::CharacterName(p.characterId), p.pingMs);
+        } else {
+            ImGui::TextDisabled("  %u. [Open Co-op Slot]", i + 1);
+        }
+    }
+}
+
+// =========================================================================
+// 1. INTEGRATED MAIN MENU CO-OP PANEL (zero hotkeys!)
+// =========================================================================
+
+void RenderMainMenuIntegratedCoop(const CoopState& snap) {
+    static bool expanded = true;
+    static int activeTab = 0; // 0=Lobby, 1=Rules, 2=Voice, 3=Map/Chat
+
+    const ImGuiIO& io = ImGui::GetIO();
+    const float margin = 20.0f;
+
+    if (!expanded) {
+        // Compact clickable badge on top-right of Main Menu
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 220.0f - margin, margin), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(220.0f, 48.0f), ImGuiCond_Always);
+        ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                                 ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar;
+        if (ImGui::Begin("##MainMenuCoopLauncher", nullptr, flags)) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.48f, 0.78f, 1.0f));
+            if (ImGui::Button("CO-OP MULTIPLAYER", ImVec2(-1.0f, -1.0f))) {
+                expanded = true;
+                net::NetManager::Get().RefreshP2PLobbyBrowser();
+            }
+            ImGui::PopStyleColor();
+        }
+        ImGui::End();
+        return;
+    }
+
+    float panelW = std::min(465.0f, io.DisplaySize.x * 0.36f);
+    float panelH = std::min(690.0f, io.DisplaySize.y - margin * 2.0f);
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - panelW - margin, margin), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(panelW, panelH), ImGuiCond_Always);
+
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse;
+    if (ImGui::Begin("##MainMenuCoopDock", nullptr, flags)) {
+        // Custom Header Bar
+        ImGui::TextColored(ImVec4(0.38f, 0.88f, 1.0f, 1.0f), "MEGABONK CO-OP MULTIPLAYER");
+        ImGui::SameLine(panelW - 76.0f);
+        if (ImGui::SmallButton("Hide")) {
+            expanded = false;
+        }
+
+        // Clickable Tab Buttons (looks & feels like an integrated game menu bar)
+        const char* tabLabels[4] = {"Lobbies", "Rules & Goals", "Voice", "Map & Chat"};
+        float btnW = (panelW - 24.0f - 24.0f) * 0.25f;
+        for (int t = 0; t < 4; ++t) {
+            if (t > 0) ImGui::SameLine();
+            bool selected = (activeTab == t);
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                                  selected ? ImVec4(0.20f, 0.56f, 0.85f, 1.0f) : ImVec4(0.12f, 0.16f, 0.24f, 1.0f));
+            if (ImGui::Button(tabLabels[t], ImVec2(btnW, 28.0f))) {
+                activeTab = t;
+                if (t == 0) net::NetManager::Get().RefreshP2PLobbyBrowser();
+            }
+            ImGui::PopStyleColor();
+        }
+        ImGui::Separator();
+
+        // Scrollable Body Area
+        float bodyHeight = ImGui::GetContentRegionAvail().y - 118.0f;
+        if (bodyHeight < 120.0f) bodyHeight = 120.0f;
+        if (ImGui::BeginChild("##MainMenuCoopBody", ImVec2(0, bodyHeight), false)) {
+            if (activeTab == 0) RenderLobbySection(true);
+            else if (activeTab == 1) RenderRulesAndChallengesSection();
+            else if (activeTab == 2) RenderVoiceSection();
+            else RenderMapAndChatSection();
+        }
+        ImGui::EndChild();
+
+        // Always-visible 4-player Squad Strip
+        RenderSquadRosterStrip(snap);
+    }
+    ImGui::End();
+}
+
+// =========================================================================
+// 2. INTEGRATED PAUSE MENU CO-OP COMMAND SIDEBAR (zero hotkeys!)
+// =========================================================================
+
+void RenderPauseMenuIntegratedCoop(const CoopState& snap) {
+    auto& cfg = ModConfig::Get();
+    const ImGuiIO& io = ImGui::GetIO();
+    const float w = 290.0f;
+    const float x = io.DisplaySize.x - w - 24.0f;
+    const float y = std::max(80.0f, (io.DisplaySize.y - 380.0f) * 0.5f);
+
+    ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(w, 0.0f), ImGuiCond_Always);
+
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse;
+    if (ImGui::Begin("##PauseCoopSidebar", nullptr, flags)) {
+        ImGui::TextColored(ImVec4(0.38f, 0.88f, 1.0f, 1.0f), "CO-OP MULTIPLAYER");
+        ImGui::TextDisabled("%s", snap.connectionStatus.c_str());
+
+        if (snap.mode == SessionMode::P2PHost && !snap.p2pInternetCode.empty()) {
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), "Code: %s", snap.p2pInternetCode.c_str());
+            if (ImGui::Button("Copy Invite Code", ImVec2(-1.0f, 26.0f))) {
+                ImGui::SetClipboardText(snap.p2pInternetCode.c_str());
+            }
+        }
+
+        ImGui::Separator();
+        if (ImGui::Button("Co-op Lobby & Friends", ImVec2(-1.0f, 34.0f))) {
+            OpenModalTab(CoopModalTab::Lobby);
+            net::NetManager::Get().RefreshP2PLobbyBrowser();
+        }
+        if (ImGui::Button("Friend Tactical Map", ImVec2(-1.0f, 34.0f))) {
+            SetFullMapOpen(true);
+        }
+        if (ImGui::Button("Shared XP / Items & Challenges", ImVec2(-1.0f, 34.0f))) {
+            OpenModalTab(CoopModalTab::RulesAndChallenges);
+        }
+        if (ImGui::Button("Voice Chat & Squad Mixer", ImVec2(-1.0f, 34.0f))) {
+            OpenModalTab(CoopModalTab::Voice);
+        }
+        if (ImGui::Button("Squad Chat & Map Settings", ImVec2(-1.0f, 34.0f))) {
+            OpenModalTab(CoopModalTab::MapAndChat);
+        }
+
+        ImGui::Separator();
+        ImGui::PushStyleColor(ImGuiCol_Button,
+                              cfg.voiceSelfMuted ? ImVec4(0.65f, 0.20f, 0.22f, 1.0f) : ImVec4(0.16f, 0.52f, 0.34f, 1.0f));
+        if (ImGui::Button(cfg.voiceSelfMuted ? "Microphone: MUTED (Click to Unmute)" : "Microphone: LIVE (Click to Mute)",
+                          ImVec2(-1.0f, 28.0f))) {
+            cfg.voiceSelfMuted = !cfg.voiceSelfMuted;
+        }
+        ImGui::PopStyleColor();
+
+        RenderSquadRosterStrip(snap);
+    }
+    ImGui::End();
+}
+
+// =========================================================================
+// 3. IN-GAME FRIEND RADAR MINIMAP (with clickable "Full Map" button)
+// =========================================================================
+
 void RenderFriendMinimap(const CoopState& snap, double now) {
     const auto& cfg = ModConfig::Get();
     if (!cfg.showFriendMinimap) return;
     if (snap.mode == SessionMode::Offline) return;
 
     const ImGuiIO& io = ImGui::GetIO();
-    const float sz = std::clamp(cfg.minimapSize, 140.0f, 340.0f);
+    const float sz = std::clamp(cfg.minimapSize, 150.0f, 340.0f);
     const float pad = 16.0f;
 
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - sz - pad, pad), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(sz, sz + 26.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(sz, sz + 32.0f), ImGuiCond_Always);
 
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar |
-                             ImGuiWindowFlags_NoInputs;
+                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6, 6));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.05f, 0.07f, 0.11f, 0.80f));
 
     if (ImGui::Begin("##MBCoopFriendMinimap", nullptr, flags)) {
         ImGui::TextColored(ImVec4(0.45f, 0.88f, 1.0f, 1.0f), "SQUAD RADAR");
-        ImGui::SameLine();
-        ImGui::TextDisabled("[M] Map");
+        ImGui::SameLine(sz - 76.0f);
+        if (ImGui::SmallButton("Full Map")) {
+            SetFullMapOpen(true);
+        }
 
         ImVec2 origin = ImGui::GetCursorScreenPos();
         float mapSide = sz - 12.0f;
         ImVec2 center(origin.x + mapSide * 0.5f, origin.y + mapSide * 0.5f);
-        float radius = mapSide * 0.48f;
+        float radius = mapSide * 0.47f;
         ImDrawList* dl = ImGui::GetWindowDrawList();
 
         dl->AddCircleFilled(center, radius, IM_COL32(14, 19, 28, 230), 48);
@@ -173,20 +732,24 @@ void RenderFriendMinimap(const CoopState& snap, double now) {
     ImGui::PopStyleVar();
 }
 
+// =========================================================================
+// 4. INTERACTIVE FULL TACTICAL FRIEND MAP
+// =========================================================================
+
 void RenderFullWorldMap(const CoopState& snap, double now) {
     const ImGuiIO& io = ImGui::GetIO();
-    ImVec2 winSize(std::min(760.0f, io.DisplaySize.x * 0.78f),
-                   std::min(620.0f, io.DisplaySize.y * 0.80f));
+    ImVec2 winSize(std::min(760.0f, io.DisplaySize.x * 0.74f),
+                   std::min(620.0f, io.DisplaySize.y * 0.78f));
     ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - winSize.x) * 0.5f,
                                    (io.DisplaySize.y - winSize.y) * 0.5f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(winSize, ImGuiCond_Always);
 
     bool open = true;
-    if (ImGui::Begin("Megabonk Co-op Tactical Map (Click anywhere to Ping | M or ESC to close)", &open,
+    if (ImGui::Begin("Megabonk Co-op Friend Map (Left-Click anywhere to Ping)", &open,
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize)) {
         ImVec2 canvasPos = ImGui::GetCursorScreenPos();
         ImVec2 canvasSize = ImGui::GetContentRegionAvail();
-        canvasSize.y -= 28.0f;
+        canvasSize.y -= 34.0f;
         if (canvasSize.x < 100.0f) canvasSize.x = 100.0f;
         if (canvasSize.y < 100.0f) canvasSize.y = 100.0f;
 
@@ -265,35 +828,48 @@ void RenderFullWorldMap(const CoopState& snap, double now) {
             dl->AddText(ImVec2(pt.x + 12.0f, pt.y - 8.0f), col, tag);
         }
 
-        ImGui::TextDisabled("Left-click anywhere on the map to place a 12-second ping visible to all squad members.");
+        ImGui::TextDisabled("Left-click anywhere on the map to ping your squad.");
+        ImGui::SameLine(winSize.x - 110.0f);
+        if (ImGui::Button("Close Map", ImVec2(92.0f, 24.0f))) {
+            open = false;
+        }
     }
     ImGui::End();
     if (!open) SetFullMapOpen(false);
 }
 
+// =========================================================================
+// 5. IN-GAME PARTY HUD & CLICKABLE QUICK DOCK
+// =========================================================================
+
 void RenderPartyAndChallengeHud(const CoopState& snap) {
-    const auto& cfg = ModConfig::Get();
+    auto& cfg = ModConfig::Get();
     if (!cfg.showPartyHud) return;
 
     ImGui::SetNextWindowPos(ImVec2(14.0f, 14.0f), ImGuiCond_Always);
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize |
-                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoInputs;
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.05f, 0.07f, 0.11f, 0.72f));
+                             ImGuiWindowFlags_NoMove;
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.05f, 0.07f, 0.11f, 0.74f));
 
     if (ImGui::Begin("##MBCoopPartyHud", nullptr, flags)) {
-        if (snap.mode == SessionMode::Offline) {
-            ImGui::TextColored(ImVec4(0.55f, 0.85f, 1.0f, 0.95f), "Megabonk P2P Co-op Ready");
-            ImGui::SameLine();
-            ImGui::TextDisabled("[F1] Co-op Menu");
-        } else {
-            ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.65f, 1.0f), "P2P SQUAD");
-            if (!snap.activeLobbyName.empty()) {
-                ImGui::SameLine();
-                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), "[%s]", snap.activeLobbyName.c_str());
-            }
-            ImGui::SameLine();
-            ImGui::TextDisabled("[F1] Menu  [M] Map");
+        // Clickable Quick Action Pill Bar (works whenever cursor is unlocked: Pause, Level-Up, Chests, etc.)
+        if (ImGui::SmallButton("Co-op")) {
+            OpenModalTab(CoopModalTab::Lobby);
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Map")) {
+            SetFullMapOpen(true);
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton(cfg.voiceSelfMuted ? "Mic: OFF" : "Mic: ON")) {
+            cfg.voiceSelfMuted = !cfg.voiceSelfMuted;
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Voice")) {
+            OpenModalTab(CoopModalTab::Voice);
+        }
 
+        if (snap.mode != SessionMode::Offline) {
             ImGui::Separator();
             for (uint8_t i = 0; i < kMaxPlayers; ++i) {
                 const auto& p = snap.players[i];
@@ -312,7 +888,7 @@ void RenderPartyAndChallengeHud(const CoopState& snap) {
                 std::snprintf(hpOverlay, sizeof(hpOverlay), p.isDead ? "DOWN" : "HP %.0f/%.0f", p.hp, p.maxHp);
                 ImGui::PushStyleColor(ImGuiCol_PlotHistogram,
                                       p.isDead ? ImVec4(0.6f, 0.15f, 0.15f, 1.0f) : ImVec4(0.20f, 0.75f, 0.38f, 1.0f));
-                ImGui::ProgressBar(hpFrac, ImVec2(210.0f, 13.0f), hpOverlay);
+                ImGui::ProgressBar(hpFrac, ImVec2(215.0f, 13.0f), hpOverlay);
                 ImGui::PopStyleColor();
             }
 
@@ -328,7 +904,7 @@ void RenderPartyAndChallengeHud(const CoopState& snap) {
                     char prog[48];
                     std::snprintf(prog, sizeof(prog), "%s (%u/%u)", ch.title.c_str(), ch.current, ch.target);
                     ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ImVec4(0.90f, 0.65f, 0.18f, 1.0f));
-                    ImGui::ProgressBar(frac, ImVec2(210.0f, 14.0f), prog);
+                    ImGui::ProgressBar(frac, ImVec2(215.0f, 14.0f), prog);
                     ImGui::PopStyleColor();
                     if (++shown >= 3) break;
                 }
@@ -337,6 +913,52 @@ void RenderPartyAndChallengeHud(const CoopState& snap) {
     }
     ImGui::End();
     ImGui::PopStyleColor();
+}
+
+// =========================================================================
+// 6. FULL MULTIPLAYER HUB MODAL (opened from Pause Menu or Quick Buttons)
+// =========================================================================
+
+void RenderMultiplayerHubModal(const CoopState& snap, CoopModalTab activeTab) {
+    const ImGuiIO& io = ImGui::GetIO();
+    ImVec2 winSize(std::min(680.0f, io.DisplaySize.x * 0.82f),
+                   std::min(560.0f, io.DisplaySize.y * 0.84f));
+    ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - winSize.x) * 0.5f,
+                                   (io.DisplaySize.y - winSize.y) * 0.5f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(winSize, ImGuiCond_FirstUseEver);
+
+    bool open = true;
+    if (ImGui::Begin("Megabonk Co-op Multiplayer Hub", &open, ImGuiWindowFlags_NoCollapse)) {
+        const char* tabNames[4] = {"P2P Lobbies & Direct", "Toggles & Challenges", "Voice Chat", "Map & Squad Chat"};
+        int current = static_cast<int>(activeTab);
+        float btnW = (ImGui::GetContentRegionAvail().x - 24.0f) * 0.25f;
+        for (int t = 0; t < 4; ++t) {
+            if (t > 0) ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                                  (current == t) ? ImVec4(0.20f, 0.56f, 0.85f, 1.0f) : ImVec4(0.12f, 0.16f, 0.24f, 1.0f));
+            if (ImGui::Button(tabNames[t], ImVec2(btnW, 30.0f))) {
+                OpenModalTab(static_cast<CoopModalTab>(t));
+                current = t;
+                if (t == 0) net::NetManager::Get().RefreshP2PLobbyBrowser();
+            }
+            ImGui::PopStyleColor();
+        }
+        ImGui::Separator();
+
+        float bodyH = ImGui::GetContentRegionAvail().y - 126.0f;
+        if (bodyH < 140.0f) bodyH = 140.0f;
+        if (ImGui::BeginChild("##ModalHubBody", ImVec2(0, bodyH), false)) {
+            if (current == 0) RenderLobbySection(false);
+            else if (current == 1) RenderRulesAndChallengesSection();
+            else if (current == 2) RenderVoiceSection();
+            else RenderMapAndChatSection();
+        }
+        ImGui::EndChild();
+
+        RenderSquadRosterStrip(snap);
+    }
+    ImGui::End();
+    if (!open) CloseModal();
 }
 
 void RenderToasts(const CoopState& snap, double now) {
@@ -356,398 +978,9 @@ void RenderToasts(const CoopState& snap, double now) {
     }
 }
 
-void RenderMainControlPanel() {
-    auto& cfg = ModConfig::Get();
-    auto& st = CoopState::Get();
-    auto& netMgr = net::NetManager::Get();
-    auto& voiceMgr = voice::VoiceChat::Get();
-
-    static char nameBuf[24] = {};
-    static char directIpBuf[64] = {};
-    static char lobbyNameBuf[32] = {};
-    static char joinCodeBuf[32] = {};
-    static char chatInputBuf[128] = {};
-    static bool buffersInited = false;
-
-    if (!buffersInited) {
-        std::strncpy(nameBuf, cfg.playerName.c_str(), sizeof(nameBuf) - 1);
-        std::strncpy(directIpBuf, cfg.directIp.c_str(), sizeof(directIpBuf) - 1);
-        std::strncpy(lobbyNameBuf, cfg.defaultLobbyName.c_str(), sizeof(lobbyNameBuf) - 1);
-        buffersInited = true;
-    }
-
-    const ImGuiIO& io = ImGui::GetIO();
-    ImGui::SetNextWindowSize(ImVec2(690.0f, 570.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - 690.0f) * 0.5f,
-                                   (io.DisplaySize.y - 570.0f) * 0.5f), ImGuiCond_FirstUseEver);
-
-    bool open = true;
-    if (ImGui::Begin("Megabonk Co-op Mod (4-Player Peer-to-Peer)  |  Press F1 / Insert to toggle", &open)) {
-        SessionMode mode;
-        std::string status;
-        std::string inetCode;
-        std::string lanCode;
-        std::string natStatus;
-        std::string hookSummary;
-        {
-            std::lock_guard<std::mutex> lock(st.mutex);
-            mode = st.mode;
-            status = st.connectionStatus;
-            inetCode = st.p2pInternetCode;
-            lanCode = st.p2pLanCode;
-            natStatus = st.natStatus;
-            hookSummary = st.hookSummary;
-        }
-        bool isHost = (mode == SessionMode::P2PHost);
-        bool isOnline = (mode != SessionMode::Offline);
-
-        ImGui::TextColored(isOnline ? ImVec4(0.35f, 0.95f, 0.60f, 1.0f) : ImVec4(0.75f, 0.80f, 0.88f, 1.0f),
-                           "Status: %s", status.c_str());
-        if (isOnline) {
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Disconnect")) {
-                netMgr.Disconnect();
-            }
-        }
-        if (isHost) {
-            ImGui::TextDisabled("NAT / UPnP: %s", natStatus.c_str());
-            if (!inetCode.empty()) {
-                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), "Internet P2P Code: %s", inetCode.c_str());
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Copy Internet Code")) {
-                    ImGui::SetClipboardText(inetCode.c_str());
-                }
-            }
-            if (!lanCode.empty()) {
-                ImGui::TextColored(ImVec4(0.55f, 0.90f, 1.0f, 1.0f), "LAN/VPN P2P Code:  %s", lanCode.c_str());
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Copy LAN Code")) {
-                    ImGui::SetClipboardText(lanCode.c_str());
-                }
-            }
-        }
-
-        if (ImGui::BeginTabBar("##MBCoopTabs")) {
-            // =================================================================
-            // TAB 1: BUILT-IN P2P LOBBIES & DIRECT CONNECT
-            // =================================================================
-            if (ImGui::BeginTabItem("P2P Lobbies & Direct")) {
-                ImGui::SetNextItemWidth(220.0f);
-                if (ImGui::InputText("Your Name", nameBuf, sizeof(nameBuf))) {
-                    cfg.playerName = nameBuf;
-                }
-                ImGui::SameLine();
-                ImGui::Checkbox("Auto-UPnP Port Forward", &cfg.autoUpnp);
-                ImGui::Separator();
-
-                // 1. Host Built-In P2P Lobby
-                ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "Host Peer-to-Peer Lobby (Built-In, Zero Server Required)");
-                ImGui::SetNextItemWidth(190.0f);
-                if (ImGui::InputText("Lobby Name", lobbyNameBuf, sizeof(lobbyNameBuf))) {
-                    cfg.defaultLobbyName = lobbyNameBuf;
-                }
-                ImGui::SameLine();
-                int hPort = cfg.hostPort;
-                ImGui::SetNextItemWidth(85.0f);
-                if (ImGui::InputInt("UDP Port", &hPort, 0, 0)) {
-                    cfg.hostPort = static_cast<uint16_t>(std::clamp(hPort, 1, 65535));
-                }
-                ImGui::SameLine();
-                ImGui::Checkbox("Public (LAN Browser)", &cfg.defaultLobbyPublic);
-                ImGui::SameLine();
-                if (ImGui::Button("Host P2P Lobby")) {
-                    netMgr.HostP2PLobby(cfg.defaultLobbyName, cfg.hostPort, cfg.defaultLobbyPublic);
-                }
-
-                ImGui::Separator();
-
-                // 2. Join via Self-Contained P2P Invite Code
-                ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "Join via P2P Invite Code (MB-XXXXX-XXXXX-XXXXX)");
-                ImGui::SetNextItemWidth(260.0f);
-                ImGui::InputText("Invite Code", joinCodeBuf, sizeof(joinCodeBuf), ImGuiInputTextFlags_CharsUppercase);
-                ImGui::SameLine();
-                if (ImGui::Button("Join P2P Code")) {
-                    netMgr.JoinByP2PCode(joinCodeBuf);
-                }
-                ImGui::SameLine();
-                if (ImGui::Button("Paste")) {
-                    const char* clip = ImGui::GetClipboardText();
-                    if (clip) {
-                        std::strncpy(joinCodeBuf, clip, sizeof(joinCodeBuf) - 1);
-                        joinCodeBuf[sizeof(joinCodeBuf) - 1] = '\0';
-                    }
-                }
-
-                // 3. Built-In P2P LAN / Virtual-LAN Lobby Browser
-                ImGui::Spacing();
-                ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "Built-In P2P Lobby Browser (LAN / ZeroTier / Tailscale / Radmin)");
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Refresh")) {
-                    netMgr.RefreshP2PLobbyBrowser();
-                }
-
-                std::vector<LobbySummary> lobbies;
-                {
-                    std::lock_guard<std::mutex> lock(st.mutex);
-                    lobbies = st.lobbyBrowser;
-                }
-                if (ImGui::BeginTable("##P2PLobbyTable", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2(0, 95.0f))) {
-                    ImGui::TableSetupColumn("Lobby Name");
-                    ImGui::TableSetupColumn("Host", ImGuiTableColumnFlags_WidthFixed, 100.0f);
-                    ImGui::TableSetupColumn("Address", ImGuiTableColumnFlags_WidthFixed, 130.0f);
-                    ImGui::TableSetupColumn("Players", ImGuiTableColumnFlags_WidthFixed, 58.0f);
-                    ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed, 58.0f);
-                    ImGui::TableHeadersRow();
-
-                    for (size_t idx = 0; idx < lobbies.size(); ++idx) {
-                        const auto& l = lobbies[idx];
-                        ImGui::TableNextRow();
-                        ImGui::TableNextColumn(); ImGui::Text("%s %s%s", l.name.c_str(),
-                                                              l.sharedXp ? "[XP]" : "",
-                                                              l.sharedItems ? "[Items]" : "");
-                        ImGui::TableNextColumn(); ImGui::TextUnformatted(l.hostName.c_str());
-                        ImGui::TableNextColumn(); ImGui::Text("%s:%u", l.hostIp.c_str(), l.hostPort);
-                        ImGui::TableNextColumn(); ImGui::Text("%u/%u", l.playerCount, l.maxPlayers);
-                        ImGui::TableNextColumn();
-                        ImGui::PushID(static_cast<int>(idx));
-                        if (ImGui::SmallButton("Join")) {
-                            netMgr.ConnectDirect(l.hostIp, l.hostPort, 0);
-                        }
-                        ImGui::PopID();
-                    }
-                    ImGui::EndTable();
-                }
-
-                ImGui::Separator();
-
-                // 4. Direct IP:Port Connection
-                ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "Direct IP:Port Peer-to-Peer Connection");
-                ImGui::SetNextItemWidth(180.0f);
-                if (ImGui::InputText("Friend IP", directIpBuf, sizeof(directIpBuf))) {
-                    cfg.directIp = directIpBuf;
-                }
-                ImGui::SameLine();
-                int dPort = cfg.directPort;
-                ImGui::SetNextItemWidth(85.0f);
-                if (ImGui::InputInt("Port##Direct", &dPort, 0, 0)) {
-                    cfg.directPort = static_cast<uint16_t>(std::clamp(dPort, 1, 65535));
-                }
-                ImGui::SameLine();
-                if (ImGui::Button("Connect Direct")) {
-                    netMgr.ConnectDirect(cfg.directIp, cfg.directPort, 0);
-                }
-
-                // Connected Squad Roster
-                ImGui::Separator();
-                ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.65f, 1.0f), "Current Squad (Max 4 Players)");
-                {
-                    std::lock_guard<std::mutex> lock(st.mutex);
-                    for (uint8_t i = 0; i < kMaxPlayers; ++i) {
-                        const auto& p = st.players[i];
-                        if (!p.active) continue;
-                        ImGui::TextColored(SlotColorVec4(i), "Slot %u: %s%s",
-                                           i + 1, p.name.c_str(), p.isHost ? " [HOST]" : "");
-                        ImGui::SameLine();
-                        ImGui::TextDisabled("| %s | Lv.%d | HP %.0f/%.0f | Ping %ums",
-                                            game::CharacterName(p.characterId), p.level, p.hp, p.maxHp, p.pingMs);
-                    }
-                }
-                ImGui::EndTabItem();
-            }
-
-            // =================================================================
-            // TAB 2: TOGGLES & CO-OP CHALLENGES
-            // =================================================================
-            if (ImGui::BeginTabItem("Co-op Toggles & Challenges")) {
-                bool canEdit = (!isOnline || isHost);
-                if (!canEdit) {
-                    ImGui::TextColored(ImVec4(1.0f, 0.80f, 0.35f, 1.0f),
-                                       "Settings are controlled by the Host and synced automatically.");
-                }
-
-                bool changed = false;
-                {
-                    std::lock_guard<std::mutex> lock(st.mutex);
-                    ImGui::BeginDisabled(!canEdit);
-
-                    if (ImGui::Checkbox("Shared XP (All friends receive XP when anyone picks up XP)", &st.settings.sharedXp)) {
-                        cfg.sharedXp = st.settings.sharedXp;
-                        changed = true;
-                    }
-                    if (ImGui::Checkbox("Shared Items (Items picked up are granted to every friend)", &st.settings.sharedItems)) {
-                        cfg.sharedItems = st.settings.sharedItems;
-                        changed = true;
-                    }
-                    if (ImGui::Checkbox("Enable Co-op Challenges (Team objectives & HUD tracker)", &st.settings.coopChallengesEnabled)) {
-                        cfg.coopChallengesEnabled = st.settings.coopChallengesEnabled;
-                        changed = true;
-                    }
-
-                    ImGui::SetNextItemWidth(150.0f);
-                    if (ImGui::InputInt("Shared Map Seed", &st.settings.sharedMapSeed)) {
-                        changed = true;
-                    }
-                    ImGui::SameLine();
-                    if (ImGui::Button("Randomize Seed")) {
-                        st.settings.sharedMapSeed = static_cast<int32_t>(GetTickCount64() & 0x7FFFFFFF);
-                        changed = true;
-                    }
-
-                    ImGui::Separator();
-                    ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.35f, 1.0f), "Co-op Challenges Selection & Progress");
-                    for (auto& ch : st.challenges) {
-                        bool en = ((st.settings.enabledChallengeMask & (1u << ch.id)) != 0);
-                        ImGui::PushID(ch.id);
-                        if (ImGui::Checkbox("##en", &en)) {
-                            if (en) st.settings.enabledChallengeMask |= (1u << ch.id);
-                            else st.settings.enabledChallengeMask &= ~(1u << ch.id);
-                            ch.enabled = en;
-                            changed = true;
-                        }
-                        ImGui::SameLine();
-                        ImVec4 col = ch.completed ? ImVec4(0.35f, 0.95f, 0.55f, 1.0f)
-                                   : (ch.failed ? ImVec4(1.0f, 0.40f, 0.40f, 1.0f)
-                                                : ImVec4(0.95f, 0.95f, 0.95f, 1.0f));
-                        ImGui::TextColored(col, "%s", ch.title.c_str());
-                        ImGui::SameLine();
-                        ImGui::TextDisabled("- %s [%u/%u]%s",
-                                            ch.description.c_str(), ch.current, ch.target,
-                                            ch.completed ? " DONE!" : (ch.failed ? " FAILED" : ""));
-                        ImGui::PopID();
-                    }
-                    ImGui::EndDisabled();
-                }
-
-                if (changed && isHost) {
-                    netMgr.BroadcastSettings();
-                }
-                if (canEdit && ImGui::Button("Reset Challenge Progress")) {
-                    challenges::ResetForNewRun();
-                    if (isHost) netMgr.SendChallengeEvent(net::ChallengeEventKind::RunStarted);
-                }
-
-                ImGui::EndTabItem();
-            }
-
-            // =================================================================
-            // TAB 3: NATIVE VOICE CHAT
-            // =================================================================
-            if (ImGui::BeginTabItem("Voice Chat")) {
-                ImGui::Text("Mic Capture: %s  |  Audio Output: %s",
-                            voiceMgr.IsCaptureDeviceReady() ? "WASAPI Ready" : "Unavailable",
-                            voiceMgr.IsPlaybackDeviceReady() ? "WASAPI Ready" : "Unavailable");
-                ImGui::Separator();
-
-                ImGui::Checkbox("Enable Native In-Game Voice Chat", &cfg.voiceEnabled);
-                ImGui::Checkbox("Mute My Microphone", &cfg.voiceSelfMuted);
-                ImGui::SliderFloat("Master Voice Volume", &cfg.voiceMasterVolume, 0.0f, 2.0f, "%.2f");
-
-                ImGui::Separator();
-                int modeIdx = cfg.voicePushToTalk ? 0 : 1;
-                if (ImGui::RadioButton("Push-to-Talk", modeIdx == 0)) cfg.voicePushToTalk = true;
-                ImGui::SameLine();
-                if (ImGui::RadioButton("Voice Activity (Open Mic)", modeIdx == 1)) cfg.voicePushToTalk = false;
-
-                if (cfg.voicePushToTalk) {
-                    static constexpr int kPttKeys[] = {'V', 'T', VK_CAPITAL, VK_LMENU, VK_XBUTTON1, VK_XBUTTON2};
-                    if (ImGui::BeginCombo("Push-to-Talk Key", PttKeyLabel(cfg.voicePttVk))) {
-                        for (int vk : kPttKeys) {
-                            bool sel = (cfg.voicePttVk == vk);
-                            if (ImGui::Selectable(PttKeyLabel(vk), sel)) {
-                                cfg.voicePttVk = vk;
-                            }
-                        }
-                        ImGui::EndCombo();
-                    }
-                } else {
-                    ImGui::SliderFloat("Mic Activation Threshold", &cfg.voiceVadThreshold, 0.005f, 0.15f, "%.3f");
-                }
-
-                float micLvl = std::clamp(voiceMgr.GetLocalMicLevel() * 4.0f, 0.0f, 1.0f);
-                ImGui::PushStyleColor(ImGuiCol_PlotHistogram,
-                                      voiceMgr.IsLocalTransmitting() ? ImVec4(0.25f, 0.90f, 0.45f, 1.0f)
-                                                                     : ImVec4(0.35f, 0.55f, 0.75f, 1.0f));
-                ImGui::ProgressBar(micLvl, ImVec2(-1.0f, 18.0f),
-                                   voiceMgr.IsLocalTransmitting() ? "TRANSMITTING VOICE" : "Mic Level (Idle)");
-                ImGui::PopStyleColor();
-
-                ImGui::Separator();
-                ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "Per-Friend Audio Mixer");
-                {
-                    std::lock_guard<std::mutex> lock(st.mutex);
-                    for (uint8_t i = 0; i < kMaxPlayers; ++i) {
-                        auto& p = st.players[i];
-                        if (!p.active || i == st.localSlot) continue;
-                        ImGui::PushID(100 + i);
-                        ImGui::TextColored(SlotColorVec4(i), "%s %s",
-                                           p.name.c_str(), p.speaking ? "(Speaking)" : "");
-                        ImGui::SameLine();
-                        ImGui::Checkbox("Mute", &p.mutedLocally);
-                        ImGui::SameLine();
-                        ImGui::SetNextItemWidth(160.0f);
-                        ImGui::SliderFloat("Vol", &p.localVolume, 0.0f, 2.0f, "%.2f");
-                        ImGui::PopID();
-                    }
-                }
-                ImGui::EndTabItem();
-            }
-
-            // =================================================================
-            // TAB 4: MAP, CHAT & SETTINGS
-            // =================================================================
-            if (ImGui::BeginTabItem("Map, Chat & Settings")) {
-                ImGui::Checkbox("Show Friend Radar Minimap", &cfg.showFriendMinimap);
-                ImGui::SliderFloat("Minimap Zoom", &cfg.minimapZoom, 0.4f, 2.5f, "%.2fx");
-                ImGui::SliderFloat("Minimap Size (px)", &cfg.minimapSize, 150.0f, 320.0f, "%.0f");
-                ImGui::Checkbox("Show 3D World Teammate Markers & Native Arrows", &cfg.show3DMarkers);
-                ImGui::Checkbox("Show Top-Left Party & Challenge HUD", &cfg.showPartyHud);
-                if (ImGui::Button("Open Tactical Full Map (M)")) {
-                    SetMenuOpen(false);
-                    SetFullMapOpen(true);
-                }
-                ImGui::SameLine();
-                if (ImGui::Button("Save Config")) {
-                    cfg.Save("megabonk_coop.ini");
-                }
-
-                ImGui::Separator();
-                ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "Squad Chat");
-                ImGui::BeginChild("##ChatScroll", ImVec2(0, 140.0f), true);
-                {
-                    std::lock_guard<std::mutex> lock(st.mutex);
-                    for (const auto& m : st.chatLog) {
-                        ImGui::TextWrapped("[%s]: %s", m.sender.c_str(), m.text.c_str());
-                    }
-                    if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) {
-                        ImGui::SetScrollHereY(1.0f);
-                    }
-                }
-                ImGui::EndChild();
-
-                ImGui::SetNextItemWidth(-80.0f);
-                bool enterPressed = ImGui::InputText("##ChatInput", chatInputBuf, sizeof(chatInputBuf),
-                                                     ImGuiInputTextFlags_EnterReturnsTrue);
-                ImGui::SameLine();
-                if ((enterPressed || ImGui::Button("Send")) && chatInputBuf[0] != '\0') {
-                    netMgr.SendChatMessage(chatInputBuf);
-                    chatInputBuf[0] = '\0';
-                }
-
-                ImGui::Separator();
-                ImGui::TextDisabled("Engine Hook Status: %s", hookSummary.c_str());
-                ImGui::EndTabItem();
-            }
-
-            ImGui::EndTabBar();
-        }
-    }
-    ImGui::End();
-    if (!open) SetMenuOpen(false);
-}
-
 } // namespace
 
-void RenderCoopOverlay(bool menuOpen, bool fullMapOpen) {
+void RenderCoopOverlay(CoopModalTab modalTab, bool fullMapOpen) {
     double now = NowSeconds();
 
     CoopState snap;
@@ -756,7 +989,14 @@ void RenderCoopOverlay(bool menuOpen, bool fullMapOpen) {
         std::lock_guard<std::mutex> lock(st.mutex);
         snap.mode = st.mode;
         snap.localSlot = st.localSlot;
+        snap.connectionStatus = st.connectionStatus;
         snap.activeLobbyName = st.activeLobbyName;
+        snap.p2pInternetCode = st.p2pInternetCode;
+        snap.p2pLanCode = st.p2pLanCode;
+        snap.natStatus = st.natStatus;
+        snap.inMainMenu = st.inMainMenu;
+        snap.isGamePaused = st.isGamePaused;
+        snap.pauseMapActive = st.pauseMapActive;
         snap.settings = st.settings;
         snap.players = st.players;
         snap.mapMinX = st.mapMinX;
@@ -769,16 +1009,31 @@ void RenderCoopOverlay(bool menuOpen, bool fullMapOpen) {
         snap.toasts = st.toasts;
     }
 
-    RenderPartyAndChallengeHud(snap);
-    RenderFriendMinimap(snap, now);
-    RenderToasts(snap, now);
+    if (snap.inMainMenu) {
+        // Integrated Main Menu Co-op Hub (always accessible directly on the Main Menu!)
+        RenderMainMenuIntegratedCoop(snap);
+    } else {
+        // Active Run HUD + Friend Radar Minimap
+        RenderPartyAndChallengeHud(snap);
+        RenderFriendMinimap(snap, now);
 
-    if (fullMapOpen) {
+        // Integrated Pause Menu Co-op Command Sidebar whenever paused
+        if (snap.isGamePaused) {
+            RenderPauseMenuIntegratedCoop(snap);
+        }
+    }
+
+    // Show Tactical Friend Map either when clicked via UI OR when viewing Megabonk's Pause Map
+    if (fullMapOpen || (snap.isGamePaused && snap.pauseMapActive && snap.mode != SessionMode::Offline)) {
         RenderFullWorldMap(snap, now);
     }
-    if (menuOpen) {
-        RenderMainControlPanel();
+
+    // Show full Multiplayer Hub Modal when opened from Pause Menu or HUD quick buttons
+    if (modalTab != CoopModalTab::None) {
+        RenderMultiplayerHubModal(snap, modalTab);
     }
+
+    RenderToasts(snap, now);
 }
 
 } // namespace mbcoop::ui

@@ -71,7 +71,7 @@ void BootstrapMain() {
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
     }
 
-    mbcoop::log::Info("Bootstrap finished. Press F1 / Insert in-game to open Co-op Menu, M for Map.");
+    mbcoop::log::Info("Bootstrap finished. Integrated Co-op Multiplayer UI is active on Main Menu, Pause Menu, and HUD.");
 }
 
 DWORD WINAPI BootstrapThreadProc(LPVOID /*param*/) {

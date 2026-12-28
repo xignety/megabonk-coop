@@ -41,33 +41,26 @@ Players install the mod by dropping a single **`version.dll`** file directly int
    ```text
    C:\Program Files (x86)\Steam\steamapps\common\Megabonk\version.dll
    ```
-3. Launch **Megabonk** normally through Steam.
-4. Press **`F1`** (or **`Insert`**) in-game to open the Co-op Menu, and **`M`** to open the Tactical World Map.
+3. Launch **Megabonk** normally through Steam—the integrated **Co-op Multiplayer** panel appears directly on Megabonk's Main Menu, Pause Menu, and In-Game HUD (no keyboard shortcuts needed!).
 
 > **Uninstall:** Delete `version.dll` (and optionally `megabonk_coop.ini` / `megabonk_coop.log`) from your Megabonk folder.
 
 ---
 
-## Playing Peer-to-Peer With Friends
+## Using the Integrated Multiplayer UI (No Shortcuts Needed)
 
-1. **Host:** Press `F1` → **P2P Lobbies & Direct** → enter a Lobby Name and click **Host P2P Lobby**.
-   - The mod automatically attempts **UPnP port forwarding** on UDP port `27770` and generates an **Internet P2P Code** and a **LAN/VPN P2P Code** (`MB-XXXXX-XXXXX-XXXXX`).
-   - If your lobby is marked **Public**, friends on the same LAN or virtual LAN (ZeroTier / Tailscale / Radmin) will also see it automatically in their **Built-In P2P Lobby Browser**.
-2. **Friends Joining:** Press `F1` and choose any of the 3 ways:
-   - Paste the host's **P2P Invite Code** and click **Join P2P Code**
-   - Click **Refresh** in the **Built-In P2P Lobby Browser** and click **Join**
-   - Enter the host's **IP & Port** and click **Connect Direct**
-
----
-
-## In-Game Controls
-
-| Key | Action |
-|---|---|
-| `F1` or `Insert` | Toggle Co-op Menu (P2P Lobbies, Direct IP, Toggles, Challenges, Voice, Chat) |
-| `M` | Toggle Full Tactical Friend Map (left-click on map to Ping) |
-| `V` *(default)* | Push-to-Talk voice chat (configurable in Voice Chat tab) |
-| `Esc` | Close open Co-op Menu or Full Map |
+- **Main Menu (`MEGABONK CO-OP MULTIPLAYER` dock):**
+  - Click **Lobbies** to host a P2P lobby (auto-generates copyable Internet & LAN/VPN invite codes + automatic UPnP port forwarding), join via invite code, pick a friend's lobby from the **Open Lobbies** browser, or connect via **Direct IP:Port**.
+  - Click **Rules & Goals** to toggle **Shared XP**, **Shared Items**, **Co-op Challenges**, and the **Shared Map Seed**.
+  - Click **Voice** for native WASAPI voice chat controls (Push-to-Talk or Open Mic, live mic level bar, mute, and per-friend volume mixer).
+  - Click **Map & Chat** for Squad Chat and Friend Radar settings.
+  - Click **Hide** anytime to collapse the panel into a compact **CO-OP MULTIPLAYER** button on the Main Menu.
+- **Pause Menu (`Esc` during a run):**
+  - A native **CO-OP MULTIPLAYER** command sidebar automatically appears on the Pause Menu with 1-click buttons for **Co-op Lobby & Friends**, **Friend Tactical Map**, **Shared XP / Items & Challenges**, **Voice Chat & Mixer**, **Squad Chat**, and **Quick Mute Mic**.
+  - Opening Megabonk's own Pause **Map** tab automatically overlays the interactive **Friend Tactical Map** (left-click anywhere to drop a 12-second ping visible to all friends).
+- **In-Game HUD:**
+  - Top-left: Squad Party HUD, active Co-op Challenge progress bars, and clickable **`Co-op`**, **`Map`**, **`Mic`**, and **`Voice`** buttons.
+  - Top-right: Live **Squad Radar Minimap** showing all friends, distances, facing arrows, Boss marker, and a clickable **`Full Map`** button.
 
 ---
 

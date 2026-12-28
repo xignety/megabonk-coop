@@ -1,4 +1,5 @@
 #include "ui/dx11_hook.h"
+#include "core/coop_state.h"
 #include "core/logger.h"
 #include "ui/coop_ui.h"
 
@@ -30,7 +31,7 @@ HWND                    g_hwnd    = nullptr;
 WNDPROC                 g_origWndProc = nullptr;
 
 bool g_imguiReady = false;
-std::atomic<bool> g_menuOpen{false};
+std::atomic<int>  g_activeModalTab{static_cast<int>(CoopModalTab::None)};
 std::atomic<bool> g_fullMapOpen{false};
 
 void CreateRenderTarget(IDXGISwapChain* swapChain) {
@@ -45,60 +46,69 @@ void CreateRenderTarget(IDXGISwapChain* swapChain) {
     }
 }
 
-void ApplyCoopTheme() {
+void ApplyIntegratedGameTheme() {
     ImGuiStyle& style = ImGui::GetStyle();
-    style.WindowRounding = 8.0f;
-    style.FrameRounding = 5.0f;
-    style.GrabRounding = 5.0f;
-    style.TabRounding = 5.0f;
-    style.WindowBorderSize = 1.0f;
-    style.FramePadding = ImVec2(8, 5);
-    style.ItemSpacing = ImVec2(8, 6);
+    style.WindowRounding = 10.0f;
+    style.ChildRounding = 8.0f;
+    style.FrameRounding = 6.0f;
+    style.GrabRounding = 6.0f;
+    style.TabRounding = 6.0f;
+    style.WindowBorderSize = 1.5f;
+    style.FrameBorderSize = 1.0f;
+    style.WindowPadding = ImVec2(12, 10);
+    style.FramePadding = ImVec2(10, 6);
+    style.ItemSpacing = ImVec2(8, 7);
 
     ImVec4* c = style.Colors;
-    c[ImGuiCol_WindowBg]         = ImVec4(0.07f, 0.09f, 0.13f, 0.94f);
-    c[ImGuiCol_TitleBg]          = ImVec4(0.09f, 0.12f, 0.18f, 1.00f);
-    c[ImGuiCol_TitleBgActive]    = ImVec4(0.11f, 0.22f, 0.34f, 1.00f);
-    c[ImGuiCol_FrameBg]          = ImVec4(0.13f, 0.16f, 0.23f, 1.00f);
-    c[ImGuiCol_FrameBgHovered]   = ImVec4(0.18f, 0.24f, 0.34f, 1.00f);
-    c[ImGuiCol_FrameBgActive]    = ImVec4(0.22f, 0.32f, 0.45f, 1.00f);
-    c[ImGuiCol_Button]           = ImVec4(0.16f, 0.42f, 0.62f, 1.00f);
-    c[ImGuiCol_ButtonHovered]    = ImVec4(0.22f, 0.54f, 0.78f, 1.00f);
-    c[ImGuiCol_ButtonActive]     = ImVec4(0.12f, 0.34f, 0.52f, 1.00f);
-    c[ImGuiCol_CheckMark]        = ImVec4(0.32f, 0.92f, 0.62f, 1.00f);
-    c[ImGuiCol_SliderGrab]       = ImVec4(0.28f, 0.75f, 0.95f, 1.00f);
-    c[ImGuiCol_Tab]              = ImVec4(0.11f, 0.15f, 0.22f, 1.00f);
-    c[ImGuiCol_TabHovered]       = ImVec4(0.20f, 0.46f, 0.68f, 1.00f);
-    c[ImGuiCol_TabActive]        = ImVec4(0.17f, 0.38f, 0.58f, 1.00f);
-    c[ImGuiCol_Header]           = ImVec4(0.15f, 0.30f, 0.45f, 0.85f);
-    c[ImGuiCol_HeaderHovered]    = ImVec4(0.20f, 0.42f, 0.62f, 0.95f);
+    c[ImGuiCol_WindowBg]         = ImVec4(0.07f, 0.08f, 0.13f, 0.94f);
+    c[ImGuiCol_ChildBg]          = ImVec4(0.09f, 0.11f, 0.17f, 0.85f);
+    c[ImGuiCol_Border]           = ImVec4(0.24f, 0.56f, 0.82f, 0.65f);
+    c[ImGuiCol_TitleBg]          = ImVec4(0.09f, 0.13f, 0.21f, 1.00f);
+    c[ImGuiCol_TitleBgActive]    = ImVec4(0.12f, 0.24f, 0.40f, 1.00f);
+    c[ImGuiCol_FrameBg]          = ImVec4(0.13f, 0.16f, 0.24f, 1.00f);
+    c[ImGuiCol_FrameBgHovered]   = ImVec4(0.19f, 0.26f, 0.38f, 1.00f);
+    c[ImGuiCol_FrameBgActive]    = ImVec4(0.24f, 0.36f, 0.52f, 1.00f);
+    c[ImGuiCol_Button]           = ImVec4(0.16f, 0.43f, 0.68f, 1.00f);
+    c[ImGuiCol_ButtonHovered]    = ImVec4(0.23f, 0.57f, 0.86f, 1.00f);
+    c[ImGuiCol_ButtonActive]     = ImVec4(0.12f, 0.35f, 0.56f, 1.00f);
+    c[ImGuiCol_CheckMark]        = ImVec4(0.32f, 0.95f, 0.62f, 1.00f);
+    c[ImGuiCol_SliderGrab]       = ImVec4(0.30f, 0.78f, 0.98f, 1.00f);
+    c[ImGuiCol_Tab]              = ImVec4(0.11f, 0.15f, 0.24f, 1.00f);
+    c[ImGuiCol_TabHovered]       = ImVec4(0.20f, 0.48f, 0.72f, 1.00f);
+    c[ImGuiCol_TabActive]        = ImVec4(0.17f, 0.40f, 0.64f, 1.00f);
+    c[ImGuiCol_Header]           = ImVec4(0.16f, 0.33f, 0.52f, 0.90f);
+    c[ImGuiCol_HeaderHovered]    = ImVec4(0.22f, 0.46f, 0.70f, 0.98f);
 }
 
 LRESULT CALLBACK Hook_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    if (msg == WM_KEYDOWN) {
-        if (wParam == VK_F1 || wParam == VK_INSERT) {
-            bool next = !g_menuOpen.load();
-            g_menuOpen.store(next);
-            if (next) g_fullMapOpen.store(false);
-            return 0;
-        }
-        if (wParam == 'M' && !g_menuOpen.load()) {
-            g_fullMapOpen.store(!g_fullMapOpen.load());
-            return 0;
-        }
-        if (wParam == VK_ESCAPE && (g_menuOpen.load() || g_fullMapOpen.load())) {
-            g_menuOpen.store(false);
+    if (g_imguiReady) {
+        // Always feed mouse/keyboard to ImGui so integrated Main Menu, Pause Menu,
+        // and HUD buttons respond directly to clicks without needing any shortcuts.
+        ImGui_ImplWin32_WndProcHandler(hWnd, msg, wParam, lParam);
+
+        const ImGuiIO& io = ImGui::GetIO();
+        bool modalOpen = (g_activeModalTab.load() != static_cast<int>(CoopModalTab::None)) || g_fullMapOpen.load();
+
+        // Escape cleanly closes an open Co-op modal window first
+        if (msg == WM_KEYDOWN && wParam == VK_ESCAPE && modalOpen) {
+            g_activeModalTab.store(static_cast<int>(CoopModalTab::None));
             g_fullMapOpen.store(false);
             return 0;
         }
-    }
 
-    if (g_imguiReady && (g_menuOpen.load() || g_fullMapOpen.load())) {
-        ImGui_ImplWin32_WndProcHandler(hWnd, msg, wParam, lParam);
-        // Swallow mouse & keyboard events while interactive Co-op menu or Full Map is open
-        if ((msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) ||
-            (msg >= WM_KEYFIRST && msg <= WM_KEYLAST)) {
-            return 1;
+        // Only swallow mouse events when cursor is over our integrated Co-op UI
+        // or a Co-op modal window is open; all other clicks go straight to Megabonk!
+        if (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) {
+            if (io.WantCaptureMouse || modalOpen) {
+                return 1;
+            }
+        }
+
+        // Swallow keyboard input while typing inside a Co-op text field (name, invite code, IP, chat)
+        if (msg >= WM_KEYFIRST && msg <= WM_KEYLAST) {
+            if (io.WantCaptureKeyboard) {
+                return 1;
+            }
         }
     }
 
@@ -121,25 +131,37 @@ HRESULT __stdcall Hook_Present(IDXGISwapChain* swapChain, UINT syncInterval, UIN
             ImGui::CreateContext();
             ImGuiIO& io = ImGui::GetIO();
             io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
-            ApplyCoopTheme();
+            ApplyIntegratedGameTheme();
 
             ImGui_ImplWin32_Init(g_hwnd);
             ImGui_ImplDX11_Init(g_device, g_context);
             g_imguiReady = true;
-            log::Info("ImGui DX11 overlay initialized on HWND %p", g_hwnd);
+            log::Info("Integrated DX11 Co-op UI initialized on HWND %p", g_hwnd);
         }
     }
 
     if (g_imguiReady && g_rtv) {
+        bool inMenuOrPause = false;
+        {
+            auto& st = CoopState::Get();
+            std::lock_guard<std::mutex> lock(st.mutex);
+            inMenuOrPause = (st.inMainMenu || st.isGamePaused);
+        }
+
+        CoopModalTab modalTab = static_cast<CoopModalTab>(g_activeModalTab.load());
+        bool fullMap = g_fullMapOpen.load();
+        bool modalOpen = (modalTab != CoopModalTab::None) || fullMap;
+
+        // Draw ImGui cursor only when a modal is opened during active unpaused gameplay
+        // (avoids double cursors on Main Menu / Pause Menu where Unity already draws one).
         ImGuiIO& io = ImGui::GetIO();
-        bool interactive = g_menuOpen.load() || g_fullMapOpen.load();
-        io.MouseDrawCursor = interactive;
+        io.MouseDrawCursor = (modalOpen && !inMenuOrPause);
 
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
 
-        RenderCoopOverlay(g_menuOpen.load(), g_fullMapOpen.load());
+        RenderCoopOverlay(modalTab, fullMap);
 
         ImGui::Render();
         g_context->OMSetRenderTargets(1, &g_rtv, nullptr);
@@ -164,10 +186,31 @@ HRESULT __stdcall Hook_ResizeBuffers(IDXGISwapChain* swapChain, UINT bufferCount
 
 } // namespace
 
-bool IsMenuOpen() { return g_menuOpen.load(); }
-void SetMenuOpen(bool open) { g_menuOpen.store(open); }
-bool IsFullMapOpen() { return g_fullMapOpen.load(); }
-void SetFullMapOpen(bool open) { g_fullMapOpen.store(open); }
+CoopModalTab GetActiveModalTab() {
+    return static_cast<CoopModalTab>(g_activeModalTab.load());
+}
+
+void OpenModalTab(CoopModalTab tab) {
+    g_activeModalTab.store(static_cast<int>(tab));
+    if (tab != CoopModalTab::None) {
+        g_fullMapOpen.store(false);
+    }
+}
+
+void CloseModal() {
+    g_activeModalTab.store(static_cast<int>(CoopModalTab::None));
+}
+
+bool IsFullMapOpen() {
+    return g_fullMapOpen.load();
+}
+
+void SetFullMapOpen(bool open) {
+    g_fullMapOpen.store(open);
+    if (open) {
+        g_activeModalTab.store(static_cast<int>(CoopModalTab::None));
+    }
+}
 
 bool InstallDx11Hook() {
     WNDCLASSEXW wc{};

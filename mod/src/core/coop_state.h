@@ -168,9 +168,12 @@ public:
     std::deque<ToastNotification> toasts;
     std::deque<ChatMessage> chatLog;
 
-    // Hook telemetry
+    // Hook telemetry & live game UI screen state (drives integrated UI automatically)
     bool il2cppReady = false;
     bool hooksInstalled = false;
+    bool inMainMenu = true;       // True while on Main Menu (before entering a run)
+    bool isGamePaused = false;    // True while PauseUi is open during a run
+    bool pauseMapActive = false;  // True when player opens the Pause Menu's Map tab
     std::string hookSummary = "Waiting for GameAssembly.dll...";
 
     void ResetSessionLocked() {

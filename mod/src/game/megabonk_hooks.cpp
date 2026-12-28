@@ -78,6 +78,12 @@ FnEnemyDied1 orig_Enemy_EnemyDied1       = nullptr;
 FnVoidSelf   orig_GameMgr_OnStageBossDied= nullptr;
 FnVoidSelf   orig_GameMgr_StartPlaying   = nullptr;
 FnVoidSelf   orig_PlayerHealth_Died      = nullptr;
+FnVoidSelf   orig_MainMenu_Start         = nullptr;
+FnVoidSelf   orig_MainMenu_OnDestroy     = nullptr;
+FnVoidSelf   orig_PauseUi_Pause          = nullptr;
+FnVoidSelf   orig_PauseUi_Resume         = nullptr;
+FnVoidSelf   orig_PauseUi_GoToMap        = nullptr;
+FnVoidSelf   orig_PauseUi_OnDisable      = nullptr;
 
 // Anti-recursion guards (main thread only)
 thread_local bool g_applyingRemoteXp   = false;
@@ -469,6 +475,13 @@ void Hook_GameMgr_StartPlaying(Il2CppObject* self, const MethodInfo* method) {
     if (orig_GameMgr_StartPlaying) {
         orig_GameMgr_StartPlaying(self, method);
     }
+    {
+        auto& st = CoopState::Get();
+        std::lock_guard<std::mutex> lock(st.mutex);
+        st.inMainMenu = false;
+        st.isGamePaused = false;
+        st.pauseMapActive = false;
+    }
     challenges::ResetForNewRun();
     net::NetManager::Get().SendChallengeEvent(net::ChallengeEventKind::RunStarted);
 }
@@ -478,6 +491,72 @@ void Hook_PlayerHealth_Died(Il2CppObject* self, const MethodInfo* method) {
         orig_PlayerHealth_Died(self, method);
     }
     net::NetManager::Get().SendChallengeEvent(net::ChallengeEventKind::PlayerDied);
+}
+
+void Hook_MainMenu_Start(Il2CppObject* self, const MethodInfo* method) {
+    if (orig_MainMenu_Start) {
+        orig_MainMenu_Start(self, method);
+    }
+    auto& st = CoopState::Get();
+    std::lock_guard<std::mutex> lock(st.mutex);
+    st.inMainMenu = true;
+    st.isGamePaused = false;
+    st.pauseMapActive = false;
+}
+
+void Hook_MainMenu_OnDestroy(Il2CppObject* self, const MethodInfo* method) {
+    {
+        auto& st = CoopState::Get();
+        std::lock_guard<std::mutex> lock(st.mutex);
+        st.inMainMenu = false;
+    }
+    if (orig_MainMenu_OnDestroy) {
+        orig_MainMenu_OnDestroy(self, method);
+    }
+}
+
+void Hook_PauseUi_Pause(Il2CppObject* self, const MethodInfo* method) {
+    if (orig_PauseUi_Pause) {
+        orig_PauseUi_Pause(self, method);
+    }
+    auto& st = CoopState::Get();
+    std::lock_guard<std::mutex> lock(st.mutex);
+    st.isGamePaused = true;
+    st.pauseMapActive = false;
+}
+
+void Hook_PauseUi_Resume(Il2CppObject* self, const MethodInfo* method) {
+    {
+        auto& st = CoopState::Get();
+        std::lock_guard<std::mutex> lock(st.mutex);
+        st.isGamePaused = false;
+        st.pauseMapActive = false;
+    }
+    if (orig_PauseUi_Resume) {
+        orig_PauseUi_Resume(self, method);
+    }
+}
+
+void Hook_PauseUi_GoToMap(Il2CppObject* self, const MethodInfo* method) {
+    if (orig_PauseUi_GoToMap) {
+        orig_PauseUi_GoToMap(self, method);
+    }
+    auto& st = CoopState::Get();
+    std::lock_guard<std::mutex> lock(st.mutex);
+    st.isGamePaused = true;
+    st.pauseMapActive = true;
+}
+
+void Hook_PauseUi_OnDisable(Il2CppObject* self, const MethodInfo* method) {
+    {
+        auto& st = CoopState::Get();
+        std::lock_guard<std::mutex> lock(st.mutex);
+        st.isGamePaused = false;
+        st.pauseMapActive = false;
+    }
+    if (orig_PauseUi_OnDisable) {
+        orig_PauseUi_OnDisable(self, method);
+    }
 }
 
 template <typename Fn>
@@ -519,6 +598,8 @@ bool InstallGameHooks() {
     Il2CppClass* cGameMgr    = il2cpp::FindClass(asmName, "", "GameManager");
     Il2CppClass* cEnemy      = il2cpp::FindClass(asmName, "Assets.Scripts.Actors.Enemies", "Enemy");
     Il2CppClass* cMinimapCam = il2cpp::FindClass(asmName, "Assets.Scripts.Camera", "MinimapCamera");
+    Il2CppClass* cMainMenu   = il2cpp::FindClass(asmName, "", "MainMenu");
+    Il2CppClass* cPauseUi    = il2cpp::FindClass(asmName, "", "PauseUi");
 
     if (!cMyPlayer) {
         log::Warn("Assembly-CSharp classes not loaded yet; waiting...");
@@ -621,6 +702,30 @@ bool InstallGameHooks() {
         installed += HookMethod(il2cpp::FindMethod(cPlayerHp, "PlayerDied", 0),
                                 reinterpret_cast<void*>(&Hook_PlayerHealth_Died),
                                 orig_PlayerHealth_Died, "PlayerHealth::PlayerDied") ? 1 : 0;
+    }
+
+    // 6. MainMenu & PauseUi lifecycle hooks (drives integrated on-screen Co-op UI seamlessly)
+    if (cMainMenu) {
+        installed += HookMethod(il2cpp::FindMethod(cMainMenu, "Start", 0),
+                                reinterpret_cast<void*>(&Hook_MainMenu_Start),
+                                orig_MainMenu_Start, "MainMenu::Start") ? 1 : 0;
+        installed += HookMethod(il2cpp::FindMethod(cMainMenu, "OnDestroy", 0),
+                                reinterpret_cast<void*>(&Hook_MainMenu_OnDestroy),
+                                orig_MainMenu_OnDestroy, "MainMenu::OnDestroy") ? 1 : 0;
+    }
+    if (cPauseUi) {
+        installed += HookMethod(il2cpp::FindMethod(cPauseUi, "Pause", 0),
+                                reinterpret_cast<void*>(&Hook_PauseUi_Pause),
+                                orig_PauseUi_Pause, "PauseUi::Pause") ? 1 : 0;
+        installed += HookMethod(il2cpp::FindMethod(cPauseUi, "Resume", 0),
+                                reinterpret_cast<void*>(&Hook_PauseUi_Resume),
+                                orig_PauseUi_Resume, "PauseUi::Resume") ? 1 : 0;
+        installed += HookMethod(il2cpp::FindMethod(cPauseUi, "GoToMap", 0),
+                                reinterpret_cast<void*>(&Hook_PauseUi_GoToMap),
+                                orig_PauseUi_GoToMap, "PauseUi::GoToMap") ? 1 : 0;
+        installed += HookMethod(il2cpp::FindMethod(cPauseUi, "OnDisable", 0),
+                                reinterpret_cast<void*>(&Hook_PauseUi_OnDisable),
+                                orig_PauseUi_OnDisable, "PauseUi::OnDisable") ? 1 : 0;
     }
 
     {

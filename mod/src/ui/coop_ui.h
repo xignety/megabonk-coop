@@ -1,9 +1,12 @@
 #pragma once
 
+#include "ui/dx11_hook.h"
+
 namespace mbcoop::ui {
 
-// Renders the always-on HUD (friend minimap, party bar, active challenges, toasts),
-// the interactive Full World Map (M), and the Co-op Control Panel (F1 / Insert).
-void RenderCoopOverlay(bool menuOpen, bool fullMapOpen);
+// Renders the fully integrated clickable Multiplayer UI across Main Menu,
+// Pause Menu, In-Game Squad HUD, Friend Radar Minimap, Full Tactical Map,
+// and Multiplayer Hub panels (zero keyboard shortcuts required).
+void RenderCoopOverlay(CoopModalTab modalTab, bool fullMapOpen);
 
 } // namespace mbcoop::ui
