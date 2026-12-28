@@ -32,10 +32,7 @@ FetchContent_Declare(
     GIT_TAG        v1.91.5
     GIT_SHALLOW    TRUE
 )
-FetchContent_GetProperties(imgui)
-if(NOT imgui_POPULATED)
-    FetchContent_Populate(imgui)
-endif()
+FetchContent_MakeAvailable(imgui)
 
 add_library(imgui_static STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp

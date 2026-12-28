@@ -16,7 +16,7 @@ jobs:
 
       - name: Configure CMake (x64 MSVC)
         shell: pwsh
-        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+        run: cmake -B build -A x64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 
       - name: Build version.dll and P2P Unit Tests (Release x64)
         shell: pwsh
