@@ -37,6 +37,8 @@ const MethodInfo* g_objectFindObjectOfType1 = nullptr;
 
 const MethodInfo* g_cameraWorldToScreen1 = nullptr;
 const MethodInfo* g_cameraWorldToViewport1 = nullptr;
+const MethodInfo* g_cameraGetFov = nullptr;
+const MethodInfo* g_cameraSetFov = nullptr;
 
 Il2CppClass* g_cRenderer = nullptr;
 const MethodInfo* g_rendererGetMaterial = nullptr;
@@ -80,6 +82,10 @@ const MethodInfo* g_cursorSetVisible = nullptr;
 
 Il2CppClass* g_cTmpText = nullptr;
 const MethodInfo* g_tmpSetText = nullptr;
+const MethodInfo* g_tmpSetFontSize = nullptr;
+const MethodInfo* g_tmpSetAutoSize = nullptr;
+const MethodInfo* g_tmpSetFontSizeMin = nullptr;
+const MethodInfo* g_tmpSetFontSizeMax = nullptr;
 Il2CppClass* g_cLocalizeStringEvent = nullptr;
 
 bool g_unityHelpersResolved = false;
@@ -138,6 +144,8 @@ void EnsureUnityHelpers() {
     if (cCamera) {
         g_cameraWorldToScreen1   = FindNonGenericMethod(cCamera, "WorldToScreenPoint", 1);
         g_cameraWorldToViewport1 = FindNonGenericMethod(cCamera, "WorldToViewportPoint", 1);
+        g_cameraGetFov           = FindNonGenericMethod(cCamera, "get_fieldOfView", 0);
+        g_cameraSetFov           = FindNonGenericMethod(cCamera, "set_fieldOfView", 1);
     }
 
     g_cRenderer = FindClass(coreImg, "UnityEngine", "Renderer");
@@ -206,7 +214,11 @@ void EnsureUnityHelpers() {
 
     g_cTmpText = FindClass("Unity.TextMeshPro.dll", "TMPro", "TMP_Text");
     if (g_cTmpText) {
-        g_tmpSetText = FindNonGenericMethod(g_cTmpText, "set_text", 1);
+        g_tmpSetText        = FindNonGenericMethod(g_cTmpText, "set_text", 1);
+        g_tmpSetFontSize    = FindNonGenericMethod(g_cTmpText, "set_fontSize", 1);
+        g_tmpSetAutoSize    = FindNonGenericMethod(g_cTmpText, "set_enableAutoSizing", 1);
+        g_tmpSetFontSizeMin = FindNonGenericMethod(g_cTmpText, "set_fontSizeMin", 1);
+        g_tmpSetFontSizeMax = FindNonGenericMethod(g_cTmpText, "set_fontSizeMax", 1);
     }
     g_cLocalizeStringEvent = FindClass("Unity.Localization.dll",
                                        "UnityEngine.Localization.Components",
@@ -568,29 +580,44 @@ void SetNativeButtonLabel(Il2CppObject* buttonGo, const char* labelText) {
     }
 }
 
-void SetRectTransformNormalizedBox(Il2CppObject* go, Vec2 anchorMin, Vec2 anchorMax, float uiScale) {
+void SetNativeButtonFontSize(Il2CppObject* buttonGo, float minSize, float maxSize) {
+    EnsureUnityHelpers();
+    if (!buttonGo || !g_cTmpText) return;
+    Il2CppObject* tmp = GetComponentInChildrenByClass(buttonGo, g_cTmpText, true);
+    if (!tmp) return;
+    using FnSetBool  = void (*)(Il2CppObject*, bool, const MethodInfo*);
+    using FnSetFloat = void (*)(Il2CppObject*, float, const MethodInfo*);
+    if (g_tmpSetAutoSize && g_tmpSetAutoSize->methodPointer) {
+        reinterpret_cast<FnSetBool>(g_tmpSetAutoSize->methodPointer)(tmp, true, g_tmpSetAutoSize);
+    }
+    if (g_tmpSetFontSizeMin && g_tmpSetFontSizeMin->methodPointer) {
+        reinterpret_cast<FnSetFloat>(g_tmpSetFontSizeMin->methodPointer)(tmp, minSize, g_tmpSetFontSizeMin);
+    }
+    if (g_tmpSetFontSizeMax && g_tmpSetFontSizeMax->methodPointer) {
+        reinterpret_cast<FnSetFloat>(g_tmpSetFontSizeMax->methodPointer)(tmp, maxSize, g_tmpSetFontSizeMax);
+    }
+    if (g_tmpSetFontSize && g_tmpSetFontSize->methodPointer) {
+        reinterpret_cast<FnSetFloat>(g_tmpSetFontSize->methodPointer)(tmp, maxSize, g_tmpSetFontSize);
+    }
+}
+
+void SetRectTransformNormalizedBox(Il2CppObject* go, Vec2 anchorMin, Vec2 anchorMax) {
     EnsureUnityHelpers();
     if (!go || !g_cRectTransform) return;
     Il2CppObject* rt = GetComponentInChildrenByClass(go, g_cRectTransform, true);
     if (!rt) return;
 
-    float s = (uiScale > 0.1f && uiScale <= 2.0f) ? uiScale : 1.0f;
-    // Compensate anchor box by 1/s around center so the visual on-screen rectangle after
-    // localScale=s matches [anchorMin .. anchorMax] EXACTLY on every resolution!
-    float cx = (anchorMin.x + anchorMax.x) * 0.5f;
-    float cy = (anchorMin.y + anchorMax.y) * 0.5f;
-    float hw = ((anchorMax.x - anchorMin.x) * 0.5f) / s;
-    float hh = ((anchorMax.y - anchorMin.y) * 0.5f) / s;
-
+    // Keep localScale = (1, 1, 1) so Megabonk's MyButton::Update() hover animation never
+    // fights our layout or expands the button outside its exact [anchorMin .. anchorMax] box!
     using FnSetVec2 = void (*)(Il2CppObject*, Vec2, const MethodInfo*);
     if (g_rtSetPivot && g_rtSetPivot->methodPointer) {
         reinterpret_cast<FnSetVec2>(g_rtSetPivot->methodPointer)(rt, Vec2{0.5f, 0.5f}, g_rtSetPivot);
     }
     if (g_rtSetAnchorMin && g_rtSetAnchorMin->methodPointer) {
-        reinterpret_cast<FnSetVec2>(g_rtSetAnchorMin->methodPointer)(rt, Vec2{cx - hw, cy - hh}, g_rtSetAnchorMin);
+        reinterpret_cast<FnSetVec2>(g_rtSetAnchorMin->methodPointer)(rt, anchorMin, g_rtSetAnchorMin);
     }
     if (g_rtSetAnchorMax && g_rtSetAnchorMax->methodPointer) {
-        reinterpret_cast<FnSetVec2>(g_rtSetAnchorMax->methodPointer)(rt, Vec2{cx + hw, cy + hh}, g_rtSetAnchorMax);
+        reinterpret_cast<FnSetVec2>(g_rtSetAnchorMax->methodPointer)(rt, anchorMax, g_rtSetAnchorMax);
     }
     if (g_rtSetOffsetMin && g_rtSetOffsetMin->methodPointer) {
         reinterpret_cast<FnSetVec2>(g_rtSetOffsetMin->methodPointer)(rt, Vec2{0.0f, 0.0f}, g_rtSetOffsetMin);
@@ -598,7 +625,21 @@ void SetRectTransformNormalizedBox(Il2CppObject* go, Vec2 anchorMin, Vec2 anchor
     if (g_rtSetOffsetMax && g_rtSetOffsetMax->methodPointer) {
         reinterpret_cast<FnSetVec2>(g_rtSetOffsetMax->methodPointer)(rt, Vec2{0.0f, 0.0f}, g_rtSetOffsetMax);
     }
-    SetTransformLocalScale(rt, Vec3{s, s, 1.0f});
+    SetTransformLocalScale(rt, Vec3{1.0f, 1.0f, 1.0f});
+}
+
+float GetCameraFov(Il2CppObject* camera, float fallback) {
+    EnsureUnityHelpers();
+    if (!camera || !g_cameraGetFov || !g_cameraGetFov->methodPointer) return fallback;
+    using FnGetFloat = float (*)(Il2CppObject*, const MethodInfo*);
+    return reinterpret_cast<FnGetFloat>(g_cameraGetFov->methodPointer)(camera, g_cameraGetFov);
+}
+
+void SetCameraFov(Il2CppObject* camera, float fovDeg) {
+    EnsureUnityHelpers();
+    if (!camera || !g_cameraSetFov || !g_cameraSetFov->methodPointer) return;
+    using FnSetFloat = void (*)(Il2CppObject*, float, const MethodInfo*);
+    reinterpret_cast<FnSetFloat>(g_cameraSetFov->methodPointer)(camera, fovDeg, g_cameraSetFov);
 }
 
 void SetCursorUnlockedAndVisible(bool unlockedAndVisible) {

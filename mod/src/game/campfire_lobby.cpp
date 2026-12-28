@@ -139,6 +139,10 @@ struct CampfireSceneState {
     float origBaseYaw = 180.0f;
     bool savedBasePos = false;
 
+    Il2CppObject* savedCamObj = nullptr;
+    float origCamFov = 60.0f;
+    bool savedCamFov = false;
+
     // Native CharacterMenu grid docked into single bottom row + native cloned Megabonk lobby buttons
     Il2CppObject* dockedGridGo = nullptr;
     il2cpp::SavedRectLayout savedGridLayout{};
@@ -582,26 +586,28 @@ void SpawnNativeLobbyButtons(const LobbyRuntimeRefs& refs, Il2CppObject* canvasT
     if (!smallTpl) return;
 
     auto makeBtn = [&](Il2CppObject* tpl, const char* name, const char* label,
-                       il2cpp::Vec2 aMin, il2cpp::Vec2 aMax, float scale) -> Il2CppObject* {
+                       il2cpp::Vec2 aMin, il2cpp::Vec2 aMax, float minFont, float maxFont) -> Il2CppObject* {
         Il2CppObject* b = il2cpp::CloneNativeMegabonkButton(tpl, name, label, canvasTf);
-        if (b) il2cpp::SetRectTransformNormalizedBox(b, aMin, aMax, scale);
+        if (b) {
+            il2cpp::SetRectTransformNormalizedBox(b, aMin, aMax);
+            il2cpp::SetNativeButtonFontSize(b, minFont, maxFont);
+        }
         return b;
     };
 
-    // Neatly organized, compact, non-overlapping native Megabonk buttons along top-left & top-right
-    // (leaves the entire center sky and campfire scene 100% unobstructed!)
-    constexpr float kTopScale = 0.56f;
-    g_scene.nativeBtns.btnBack        = makeBtn(smallTpl, "MBCoop_Lobby_Back",        "BACK",       {0.015f, 0.928f}, {0.095f, 0.975f}, kTopScale);
-    g_scene.nativeBtns.btnHost        = makeBtn(smallTpl, "MBCoop_Lobby_Host",        "HOST LOBBY", {0.107f, 0.928f}, {0.222f, 0.975f}, kTopScale);
-    g_scene.nativeBtns.btnJoin        = makeBtn(smallTpl, "MBCoop_Lobby_Join",        "JOIN LOBBY", {0.234f, 0.928f}, {0.344f, 0.975f}, kTopScale);
+    // Neatly sorted, compact, zero-overlap native Megabonk buttons (localScale stays 1.0 so
+    // MyButton::Update hover animations never fight our exact non-overlapping boxes!)
+    g_scene.nativeBtns.btnBack        = makeBtn(smallTpl, "MBCoop_Lobby_Back",        "BACK",       {0.015f, 0.938f}, {0.088f, 0.980f}, 11.0f, 18.0f);
+    g_scene.nativeBtns.btnHost        = makeBtn(smallTpl, "MBCoop_Lobby_Host",        "HOST LOBBY", {0.098f, 0.938f}, {0.205f, 0.980f}, 11.0f, 18.0f);
+    g_scene.nativeBtns.btnJoin        = makeBtn(smallTpl, "MBCoop_Lobby_Join",        "JOIN LOBBY", {0.215f, 0.938f}, {0.315f, 0.980f}, 11.0f, 18.0f);
 
-    g_scene.nativeBtns.btnSharedXp    = makeBtn(smallTpl, "MBCoop_Lobby_SharedXp",    "XP: ON",     {0.504f, 0.928f}, {0.600f, 0.975f}, kTopScale);
-    g_scene.nativeBtns.btnSharedItems = makeBtn(smallTpl, "MBCoop_Lobby_SharedItems", "ITEMS: ON",  {0.612f, 0.928f}, {0.718f, 0.975f}, kTopScale);
-    g_scene.nativeBtns.btnChallenges  = makeBtn(smallTpl, "MBCoop_Lobby_Challenges",  "CHALLENGES", {0.730f, 0.928f}, {0.858f, 0.975f}, kTopScale);
-    g_scene.nativeBtns.btnVoice       = makeBtn(smallTpl, "MBCoop_Lobby_Voice",       "VOICE CHAT", {0.870f, 0.928f}, {0.985f, 0.975f}, kTopScale);
+    g_scene.nativeBtns.btnSharedXp    = makeBtn(smallTpl, "MBCoop_Lobby_SharedXp",    "XP: ON",     {0.540f, 0.938f}, {0.625f, 0.980f}, 11.0f, 18.0f);
+    g_scene.nativeBtns.btnSharedItems = makeBtn(smallTpl, "MBCoop_Lobby_SharedItems", "ITEMS: ON",  {0.635f, 0.938f}, {0.728f, 0.980f}, 11.0f, 18.0f);
+    g_scene.nativeBtns.btnChallenges  = makeBtn(smallTpl, "MBCoop_Lobby_Challenges",  "CHALLENGES", {0.738f, 0.938f}, {0.858f, 0.980f}, 11.0f, 18.0f);
+    g_scene.nativeBtns.btnVoice       = makeBtn(smallTpl, "MBCoop_Lobby_Voice",       "VOICE CHAT", {0.868f, 0.938f}, {0.985f, 0.980f}, 11.0f, 18.0f);
 
-    // Sleek native Megabonk SELECT MAP button sitting cleanly above the right side of the bottom character row!
-    g_scene.nativeBtns.btnPlay        = makeBtn(playTpl,  "MBCoop_Lobby_Play",        "SELECT MAP", {0.825f, 0.185f}, {0.985f, 0.250f}, 0.68f);
+    // Primary native Megabonk SELECT MAP button sitting cleanly above the right end of the bottom character row!
+    g_scene.nativeBtns.btnPlay        = makeBtn(playTpl,  "MBCoop_Lobby_Play",        "SELECT MAP", {0.835f, 0.188f}, {0.985f, 0.242f}, 14.0f, 24.0f);
 
     if (g_scene.nativeBtns.btnBack && g_scene.nativeBtns.btnPlay) {
         auto& st = CoopState::Get();
@@ -775,10 +781,23 @@ void EnterCampfireLobby(const LobbyRuntimeRefs& refs) {
         st.players[st.localSlot].name = ModConfig::Get().playerName;
     }
 
-    log::Info("Entered 3D Campfire Lobby @ stage=(%.2f,%.2f,%.2f) fire=(%.2f,%.2f,%.2f) toCam=(%.2f,%.2f) gotSelCam=%d",
+    // Save and widen MenuCamera FOV to 55 deg for a natural cinematic campfire group shot
+    g_scene.savedCamObj = nullptr;
+    g_scene.savedCamFov = false;
+    if (refs.menuCamera && refs.fMenuCameraCamera) {
+        void* camPtr = nullptr;
+        if (il2cpp::ReadPtrField(refs.menuCamera, refs.fMenuCameraCamera, &camPtr) && camPtr) {
+            g_scene.savedCamObj = static_cast<Il2CppObject*>(camPtr);
+            g_scene.origCamFov = il2cpp::GetCameraFov(g_scene.savedCamObj, 60.0f);
+            g_scene.savedCamFov = true;
+            il2cpp::SetCameraFov(g_scene.savedCamObj, 55.0f);
+        }
+    }
+
+    log::Info("Entered 3D Campfire Lobby @ stage=(%.2f,%.2f,%.2f) fire=(%.2f,%.2f,%.2f) selCam=(%.2f,%.2f,%.2f) origFov=%.1f",
               g_scene.stageCenter.x, g_scene.stageCenter.y, g_scene.stageCenter.z,
               g_scene.campfireCenter.x, g_scene.campfireCenter.y, g_scene.campfireCenter.z,
-              g_scene.forward.x, g_scene.forward.z, gotCamDir ? 1 : 0);
+              selCamPos.x, selCamPos.y, selCamPos.z, g_scene.origCamFov);
 }
 
 void UpdateLobbyCharactersAndCamera(const LobbyRuntimeRefs& refs, double now) {
@@ -786,19 +805,19 @@ void UpdateLobbyCharactersAndCamera(const LobbyRuntimeRefs& refs, double now) {
     il2cpp::SetCursorUnlockedAndVisible(true);
     SyncNativeLobbyButtonLabels();
 
-    // 1. Balanced campfire framing matching the reference photo:
-    //    Campfire sits prominently in the lower-center foreground (~23% from bottom, above the character row)
-    //    while all 4 posing heroes stand fully visible head-to-toe around the back of the flames!
+    // 1. Wide cinematic campfire framing matching the reference photo (55 deg FOV):
+    //    Campfire sits clearly in the lower-center foreground above the character row,
+    //    while all 4 posing heroes stand fully visible head-to-toe behind the flames!
     Il2CppObject* camObj = nullptr;
     Vec3 camPos{
-        g_scene.campfireCenter.x + g_scene.forward.x * 3.95f,
-        g_scene.campfireCenter.y + 1.75f,
-        g_scene.campfireCenter.z + g_scene.forward.z * 3.95f
+        g_scene.campfireCenter.x + g_scene.forward.x * 5.80f,
+        g_scene.campfireCenter.y + 2.15f,
+        g_scene.campfireCenter.z + g_scene.forward.z * 5.80f
     };
     Vec3 lookTarget{
-        g_scene.stageCenter.x + g_scene.forward.x * 0.55f,
-        g_scene.stageCenter.y + 1.10f,
-        g_scene.stageCenter.z + g_scene.forward.z * 0.55f
+        g_scene.stageCenter.x + g_scene.forward.x * 0.45f,
+        g_scene.stageCenter.y + 1.15f,
+        g_scene.stageCenter.z + g_scene.forward.z * 0.45f
     };
 
     if (refs.menuCamera) {
@@ -810,6 +829,7 @@ void UpdateLobbyCharactersAndCamera(const LobbyRuntimeRefs& refs, double now) {
             void* camPtr = nullptr;
             if (il2cpp::ReadPtrField(refs.menuCamera, refs.fMenuCameraCamera, &camPtr) && camPtr) {
                 camObj = static_cast<Il2CppObject*>(camPtr);
+                il2cpp::SetCameraFov(camObj, 55.0f);
                 if (Il2CppObject* camTf = il2cpp::GetComponentTransform(camObj)) {
                     il2cpp::SetTransformWorldPosition(camTf, camPos, g_scene.stageYaw + 180.0f);
                     il2cpp::TransformLookAt(camTf, lookTarget);
@@ -965,6 +985,12 @@ void TeardownCampfireLobbyOnMainThread(const LobbyRuntimeRefs& refs, bool restor
         if (tf) il2cpp::SetTransformWorldPosition(tf, g_scene.origBasePos, g_scene.origBaseYaw);
     }
     g_scene.savedBasePos = false;
+
+    if (g_scene.savedCamObj && g_scene.savedCamFov) {
+        il2cpp::SetCameraFov(g_scene.savedCamObj, g_scene.origCamFov);
+    }
+    g_scene.savedCamObj = nullptr;
+    g_scene.savedCamFov = false;
 
     if (g_scene.sunLightComp && g_scene.savedSun) {
         il2cpp::SetLightColorAndIntensity(g_scene.sunLightComp, g_scene.origSunColor, g_scene.origSunIntensity);

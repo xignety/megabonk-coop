@@ -177,8 +177,11 @@ Il2CppObject* CloneNativeMegabonkButton(Il2CppObject* templateGo,
                                         const char* labelText,
                                         Il2CppObject* parentTf = nullptr);
 void SetNativeButtonLabel(Il2CppObject* buttonGo, const char* labelText);
-void SetRectTransformNormalizedBox(Il2CppObject* go, Vec2 anchorMin, Vec2 anchorMax, float uiScale = 1.0f);
+void SetNativeButtonFontSize(Il2CppObject* buttonGo, float minSize, float maxSize);
+void SetRectTransformNormalizedBox(Il2CppObject* go, Vec2 anchorMin, Vec2 anchorMax);
 void SetCursorUnlockedAndVisible(bool unlockedAndVisible);
+float GetCameraFov(Il2CppObject* camera, float fallback = 60.0f);
+void SetCameraFov(Il2CppObject* camera, float fovDeg);
 
 // Transform, Camera, Light & 3D Primitive helpers
 bool GetComponentWorldPosition(Il2CppObject* component, Vec3& outPos, float& outYawDeg);
