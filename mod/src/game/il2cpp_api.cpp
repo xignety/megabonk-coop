@@ -8,18 +8,38 @@ namespace mbcoop::il2cpp {
 namespace {
 Api g_api{};
 
-// Cached UnityEngine.CoreModule methods for Transform & GameObject manipulation
+// Cached UnityEngine / TextMeshPro / Localization reflection handles
 const MethodInfo* g_componentGetTransform = nullptr;
+const MethodInfo* g_componentGetGameObject = nullptr;
 const MethodInfo* g_gameObjectGetTransform = nullptr;
+const MethodInfo* g_gameObjectSetActive = nullptr;
 const MethodInfo* g_gameObjectCreatePrimitive = nullptr;
 const MethodInfo* g_gameObjectGetComponentByName = nullptr;
+const MethodInfo* g_gameObjectGetComponentInChildrenTypeBool = nullptr;
+
 const MethodInfo* g_transformGetPosition = nullptr;
 const MethodInfo* g_transformSetPosition = nullptr;
 const MethodInfo* g_transformGetEulerAngles = nullptr;
 const MethodInfo* g_transformSetEulerAngles = nullptr;
 const MethodInfo* g_transformSetLocalScale = nullptr;
+const MethodInfo* g_transformGetParent = nullptr;
+const MethodInfo* g_transformSetParent2 = nullptr;
+const MethodInfo* g_transformGetChildCount = nullptr;
+const MethodInfo* g_transformGetChild = nullptr;
+
+const MethodInfo* g_objectGetName = nullptr;
 const MethodInfo* g_objectSetName = nullptr;
 const MethodInfo* g_objectDestroy = nullptr;
+const MethodInfo* g_objectInstantiate1 = nullptr;
+const MethodInfo* g_objectFindObjectOfType1 = nullptr;
+
+const MethodInfo* g_cameraWorldToScreen1 = nullptr;
+const MethodInfo* g_cameraWorldToViewport1 = nullptr;
+
+Il2CppClass* g_cTmpText = nullptr;
+const MethodInfo* g_tmpSetText = nullptr;
+Il2CppClass* g_cLocalizeStringEvent = nullptr;
+
 bool g_unityHelpersResolved = false;
 
 template <typename T>
@@ -41,24 +61,49 @@ void EnsureUnityHelpers() {
     Il2CppClass* cGameObject = FindClass(coreImg, "UnityEngine", "GameObject");
     Il2CppClass* cTransform  = FindClass(coreImg, "UnityEngine", "Transform");
     Il2CppClass* cObject     = FindClass(coreImg, "UnityEngine", "Object");
+    Il2CppClass* cCamera     = FindClass(coreImg, "UnityEngine", "Camera");
 
-    if (cComponent)  g_componentGetTransform = FindMethod(cComponent, "get_transform", 0);
+    if (cComponent) {
+        g_componentGetTransform  = FindNonGenericMethod(cComponent, "get_transform", 0);
+        g_componentGetGameObject = FindNonGenericMethod(cComponent, "get_gameObject", 0);
+    }
     if (cGameObject) {
-        g_gameObjectGetTransform       = FindMethod(cGameObject, "get_transform", 0);
-        g_gameObjectCreatePrimitive    = FindMethod(cGameObject, "CreatePrimitive", 1);
-        g_gameObjectGetComponentByName = FindMethod(cGameObject, "GetComponent", 1);
+        g_gameObjectGetTransform                 = FindNonGenericMethod(cGameObject, "get_transform", 0);
+        g_gameObjectSetActive                    = FindNonGenericMethod(cGameObject, "SetActive", 1);
+        g_gameObjectCreatePrimitive              = FindNonGenericMethod(cGameObject, "CreatePrimitive", 1);
+        g_gameObjectGetComponentByName           = FindNonGenericMethod(cGameObject, "GetComponent", 1);
+        g_gameObjectGetComponentInChildrenTypeBool = FindNonGenericMethod(cGameObject, "GetComponentInChildren", 2);
     }
     if (cTransform) {
-        g_transformGetPosition    = FindMethod(cTransform, "get_position", 0);
-        g_transformSetPosition    = FindMethod(cTransform, "set_position", 1);
-        g_transformGetEulerAngles = FindMethod(cTransform, "get_eulerAngles", 0);
-        g_transformSetEulerAngles = FindMethod(cTransform, "set_eulerAngles", 1);
-        g_transformSetLocalScale  = FindMethod(cTransform, "set_localScale", 1);
+        g_transformGetPosition    = FindNonGenericMethod(cTransform, "get_position", 0);
+        g_transformSetPosition    = FindNonGenericMethod(cTransform, "set_position", 1);
+        g_transformGetEulerAngles = FindNonGenericMethod(cTransform, "get_eulerAngles", 0);
+        g_transformSetEulerAngles = FindNonGenericMethod(cTransform, "set_eulerAngles", 1);
+        g_transformSetLocalScale  = FindNonGenericMethod(cTransform, "set_localScale", 1);
+        g_transformGetParent      = FindNonGenericMethod(cTransform, "get_parent", 0);
+        g_transformSetParent2     = FindNonGenericMethod(cTransform, "SetParent", 2);
+        g_transformGetChildCount  = FindNonGenericMethod(cTransform, "get_childCount", 0);
+        g_transformGetChild       = FindNonGenericMethod(cTransform, "GetChild", 1);
     }
     if (cObject) {
-        g_objectSetName = FindMethod(cObject, "set_name", 1);
-        g_objectDestroy = FindMethod(cObject, "Destroy", 1);
+        g_objectGetName           = FindNonGenericMethod(cObject, "get_name", 0);
+        g_objectSetName           = FindNonGenericMethod(cObject, "set_name", 1);
+        g_objectDestroy           = FindNonGenericMethod(cObject, "Destroy", 1);
+        g_objectInstantiate1      = FindNonGenericMethod(cObject, "Instantiate", 1);
+        g_objectFindObjectOfType1 = FindNonGenericMethod(cObject, "FindObjectOfType", 1);
     }
+    if (cCamera) {
+        g_cameraWorldToScreen1   = FindNonGenericMethod(cCamera, "WorldToScreenPoint", 1);
+        g_cameraWorldToViewport1 = FindNonGenericMethod(cCamera, "WorldToViewportPoint", 1);
+    }
+
+    g_cTmpText = FindClass("Unity.TextMeshPro.dll", "TMPro", "TMP_Text");
+    if (g_cTmpText) {
+        g_tmpSetText = FindNonGenericMethod(g_cTmpText, "set_text", 1);
+    }
+    g_cLocalizeStringEvent = FindClass("Unity.Localization.dll",
+                                       "UnityEngine.Localization.Components",
+                                       "LocalizeStringEvent");
 }
 
 } // namespace
@@ -81,7 +126,11 @@ bool Initialize() {
     ok &= Resolve(mod, g_api.image_get_name,             "il2cpp_image_get_name");
     ok &= Resolve(mod, g_api.class_from_name,            "il2cpp_class_from_name");
     ok &= Resolve(mod, g_api.class_get_method_from_name, "il2cpp_class_get_method_from_name");
+    ok &= Resolve(mod, g_api.class_get_methods,          "il2cpp_class_get_methods");
     ok &= Resolve(mod, g_api.class_get_field_from_name,  "il2cpp_class_get_field_from_name");
+    ok &= Resolve(mod, g_api.class_get_type,             "il2cpp_class_get_type");
+    ok &= Resolve(mod, g_api.type_get_object,            "il2cpp_type_get_object");
+    ok &= Resolve(mod, g_api.method_is_generic,          "il2cpp_method_is_generic");
     ok &= Resolve(mod, g_api.field_get_offset,           "il2cpp_field_get_offset");
     ok &= Resolve(mod, g_api.field_get_value,            "il2cpp_field_get_value");
     ok &= Resolve(mod, g_api.field_set_value,            "il2cpp_field_set_value");
@@ -95,6 +144,8 @@ bool Initialize() {
     ok &= Resolve(mod, g_api.thread_attach,              "il2cpp_thread_attach");
     ok &= Resolve(mod, g_api.thread_detach,              "il2cpp_thread_detach");
     ok &= Resolve(mod, g_api.string_new,                 "il2cpp_string_new");
+    ok &= Resolve(mod, g_api.string_chars,               "il2cpp_string_chars");
+    ok &= Resolve(mod, g_api.string_length,              "il2cpp_string_length");
     ok &= Resolve(mod, g_api.object_get_class,           "il2cpp_object_get_class");
     ok &= Resolve(mod, g_api.class_get_name,             "il2cpp_class_get_name");
 
@@ -102,8 +153,6 @@ bool Initialize() {
         log::Error("Failed to resolve required IL2CPP exports from GameAssembly.dll");
         return false;
     }
-
-    // Ensure domain is live before declaring ready
     if (!g_api.domain_get()) {
         return false;
     }
@@ -142,9 +191,42 @@ const MethodInfo* FindMethod(Il2CppClass* klass, const char* name, int argCount)
     return g_api.class_get_method_from_name(klass, name, argCount);
 }
 
+const MethodInfo* FindNonGenericMethod(Il2CppClass* klass, const char* name, int argCount) {
+    if (!klass || !name || !g_api.class_get_methods) return nullptr;
+    void* iter = nullptr;
+    while (const MethodInfo* m = g_api.class_get_methods(klass, &iter)) {
+        if (!m->name || std::strcmp(m->name, name) != 0) continue;
+        if (static_cast<int>(g_api.method_get_param_count(m)) != argCount) continue;
+        if (g_api.method_is_generic && g_api.method_is_generic(m)) continue;
+        if (!m->methodPointer) continue;
+        return m;
+    }
+    return FindMethod(klass, name, argCount);
+}
+
 Il2CppFieldInfo* FindField(Il2CppClass* klass, const char* name) {
     if (!klass || !name) return nullptr;
     return g_api.class_get_field_from_name(klass, name);
+}
+
+Il2CppObject* GetSystemTypeObject(Il2CppClass* klass) {
+    if (!klass || !g_api.class_get_type || !g_api.type_get_object) return nullptr;
+    const Il2CppType* t = g_api.class_get_type(klass);
+    return t ? g_api.type_get_object(t) : nullptr;
+}
+
+std::string Il2CppStringToUtf8(Il2CppString* str) {
+    if (!str || !g_api.string_chars || !g_api.string_length) return {};
+    int32_t len = g_api.string_length(str);
+    if (len <= 0) return {};
+    const wchar_t* wchars = g_api.string_chars(str);
+    if (!wchars) return {};
+
+    int utf8Len = WideCharToMultiByte(CP_UTF8, 0, wchars, len, nullptr, 0, nullptr, nullptr);
+    if (utf8Len <= 0) return {};
+    std::string out(static_cast<size_t>(utf8Len), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wchars, len, out.data(), utf8Len, nullptr, nullptr);
+    return out;
 }
 
 bool ReadPtrField(Il2CppObject* obj, Il2CppFieldInfo* field, void** outPtr) {
@@ -210,98 +292,115 @@ bool ReadBoolField(Il2CppObject* obj, Il2CppFieldInfo* field, bool fallback) {
     return v != 0;
 }
 
-bool GetComponentWorldPosition(Il2CppObject* component, Vec3& outPos, float& outYawDeg) {
+std::string GetObjectName(Il2CppObject* unityObj) {
     EnsureUnityHelpers();
-    if (!component || !g_componentGetTransform || !g_transformGetPosition) return false;
+    if (!unityObj || !g_objectGetName || !g_objectGetName->methodPointer) return {};
+    using FnGetName = Il2CppString* (*)(Il2CppObject*, const MethodInfo*);
+    auto fn = reinterpret_cast<FnGetName>(g_objectGetName->methodPointer);
+    return Il2CppStringToUtf8(fn(unityObj, g_objectGetName));
+}
 
-    using FnGetTransform = Il2CppObject* (*)(Il2CppObject*, const MethodInfo*);
-    using FnGetVec3      = Vec3 (*)(Il2CppObject*, const MethodInfo*);
+void SetObjectName(Il2CppObject* unityObj, const char* name) {
+    EnsureUnityHelpers();
+    if (!unityObj || !name || !g_objectSetName || !g_objectSetName->methodPointer) return;
+    using FnSetName = void (*)(Il2CppObject*, Il2CppString*, const MethodInfo*);
+    auto fn = reinterpret_cast<FnSetName>(g_objectSetName->methodPointer);
+    fn(unityObj, g_api.string_new(name), g_objectSetName);
+}
 
-    auto getTf = reinterpret_cast<FnGetTransform>(g_componentGetTransform->methodPointer);
-    if (!getTf) return false;
+Il2CppObject* GetComponentGameObject(Il2CppObject* component) {
+    EnsureUnityHelpers();
+    if (!component || !g_componentGetGameObject || !g_componentGetGameObject->methodPointer) return nullptr;
+    using FnGetGo = Il2CppObject* (*)(Il2CppObject*, const MethodInfo*);
+    auto fn = reinterpret_cast<FnGetGo>(g_componentGetGameObject->methodPointer);
+    return fn(component, g_componentGetGameObject);
+}
 
-    Il2CppObject* tf = getTf(component, g_componentGetTransform);
-    if (!tf) return false;
-
-    auto getPos = reinterpret_cast<FnGetVec3>(g_transformGetPosition->methodPointer);
-    if (!getPos) return false;
-
-    outPos = getPos(tf, g_transformGetPosition);
-
-    if (g_transformGetEulerAngles && g_transformGetEulerAngles->methodPointer) {
-        auto getEuler = reinterpret_cast<FnGetVec3>(g_transformGetEulerAngles->methodPointer);
-        Vec3 euler = getEuler(tf, g_transformGetEulerAngles);
-        outYawDeg = euler.y;
-    }
-    return true;
+Il2CppObject* GetComponentTransform(Il2CppObject* component) {
+    EnsureUnityHelpers();
+    if (!component || !g_componentGetTransform || !g_componentGetTransform->methodPointer) return nullptr;
+    using FnGetTf = Il2CppObject* (*)(Il2CppObject*, const MethodInfo*);
+    auto fn = reinterpret_cast<FnGetTf>(g_componentGetTransform->methodPointer);
+    return fn(component, g_componentGetTransform);
 }
 
 Il2CppObject* GetGameObjectTransform(Il2CppObject* gameObject) {
     EnsureUnityHelpers();
-    if (!gameObject || !g_gameObjectGetTransform || !g_gameObjectGetTransform->methodPointer) {
-        return nullptr;
-    }
-    using FnGetTransform = Il2CppObject* (*)(Il2CppObject*, const MethodInfo*);
-    auto fn = reinterpret_cast<FnGetTransform>(g_gameObjectGetTransform->methodPointer);
+    if (!gameObject || !g_gameObjectGetTransform || !g_gameObjectGetTransform->methodPointer) return nullptr;
+    using FnGetTf = Il2CppObject* (*)(Il2CppObject*, const MethodInfo*);
+    auto fn = reinterpret_cast<FnGetTf>(g_gameObjectGetTransform->methodPointer);
     return fn(gameObject, g_gameObjectGetTransform);
 }
 
-Il2CppObject* CreateRemoteMarkerObject(const char* name, const Vec3& pos) {
+Il2CppObject* GetTransformParent(Il2CppObject* transform) {
     EnsureUnityHelpers();
-    if (!g_gameObjectCreatePrimitive || !g_gameObjectCreatePrimitive->methodPointer) {
-        return nullptr;
-    }
-
-    // Unity PrimitiveType::Capsule = 1
-    using FnCreatePrimitive = Il2CppObject* (*)(int32_t, const MethodInfo*);
-    auto createFn = reinterpret_cast<FnCreatePrimitive>(g_gameObjectCreatePrimitive->methodPointer);
-    Il2CppObject* go = createFn(1, g_gameObjectCreatePrimitive);
-    if (!go) return nullptr;
-
-    if (g_objectSetName && g_objectSetName->methodPointer && name) {
-        using FnSetName = void (*)(Il2CppObject*, Il2CppString*, const MethodInfo*);
-        auto setNameFn = reinterpret_cast<FnSetName>(g_objectSetName->methodPointer);
-        setNameFn(go, g_api.string_new(name), g_objectSetName);
-    }
-
-    // Remove the primitive's CapsuleCollider so remote avatars never block bullets/movement.
-    if (g_gameObjectGetComponentByName && g_gameObjectGetComponentByName->methodPointer &&
-        g_objectDestroy && g_objectDestroy->methodPointer) {
-        using FnGetCompStr = Il2CppObject* (*)(Il2CppObject*, Il2CppString*, const MethodInfo*);
-        using FnDestroy    = void (*)(Il2CppObject*, const MethodInfo*);
-        auto getComp = reinterpret_cast<FnGetCompStr>(g_gameObjectGetComponentByName->methodPointer);
-        Il2CppObject* col = getComp(go, g_api.string_new("Collider"), g_gameObjectGetComponentByName);
-        if (col) {
-            auto destroyFn = reinterpret_cast<FnDestroy>(g_objectDestroy->methodPointer);
-            destroyFn(col, g_objectDestroy);
-        }
-    }
-
-    Il2CppObject* tf = GetGameObjectTransform(go);
-    if (tf && g_transformSetLocalScale && g_transformSetLocalScale->methodPointer) {
-        using FnSetVec3 = void (*)(Il2CppObject*, Vec3, const MethodInfo*);
-        auto setScale = reinterpret_cast<FnSetVec3>(g_transformSetLocalScale->methodPointer);
-        setScale(tf, Vec3{0.85f, 1.0f, 0.85f}, g_transformSetLocalScale);
-    }
-
-    SetObjectWorldPosition(go, pos, 0.0f);
-    return go;
+    if (!transform || !g_transformGetParent || !g_transformGetParent->methodPointer) return nullptr;
+    using FnGetParent = Il2CppObject* (*)(Il2CppObject*, const MethodInfo*);
+    auto fn = reinterpret_cast<FnGetParent>(g_transformGetParent->methodPointer);
+    return fn(transform, g_transformGetParent);
 }
 
-void SetObjectWorldPosition(Il2CppObject* gameObject, const Vec3& pos, float yawDeg) {
+void SetTransformParent(Il2CppObject* transform, Il2CppObject* parent, bool worldPositionStays) {
     EnsureUnityHelpers();
-    Il2CppObject* tf = GetGameObjectTransform(gameObject);
-    if (!tf) return;
+    if (!transform || !g_transformSetParent2 || !g_transformSetParent2->methodPointer) return;
+    using FnSetParent = void (*)(Il2CppObject*, Il2CppObject*, bool, const MethodInfo*);
+    auto fn = reinterpret_cast<FnSetParent>(g_transformSetParent2->methodPointer);
+    fn(transform, parent, worldPositionStays, g_transformSetParent2);
+}
 
-    using FnSetVec3 = void (*)(Il2CppObject*, Vec3, const MethodInfo*);
-    if (g_transformSetPosition && g_transformSetPosition->methodPointer) {
-        auto setPos = reinterpret_cast<FnSetVec3>(g_transformSetPosition->methodPointer);
-        setPos(tf, Vec3{pos.x, pos.y + 1.0f, pos.z}, g_transformSetPosition);
+int32_t GetTransformChildCount(Il2CppObject* transform) {
+    EnsureUnityHelpers();
+    if (!transform || !g_transformGetChildCount || !g_transformGetChildCount->methodPointer) return 0;
+    using FnCount = int32_t (*)(Il2CppObject*, const MethodInfo*);
+    auto fn = reinterpret_cast<FnCount>(g_transformGetChildCount->methodPointer);
+    return fn(transform, g_transformGetChildCount);
+}
+
+Il2CppObject* GetTransformChild(Il2CppObject* transform, int32_t index) {
+    EnsureUnityHelpers();
+    if (!transform || !g_transformGetChild || !g_transformGetChild->methodPointer) return nullptr;
+    using FnChild = Il2CppObject* (*)(Il2CppObject*, int32_t, const MethodInfo*);
+    auto fn = reinterpret_cast<FnChild>(g_transformGetChild->methodPointer);
+    return fn(transform, index, g_transformGetChild);
+}
+
+void SetGameObjectActive(Il2CppObject* gameObject, bool active) {
+    EnsureUnityHelpers();
+    if (!gameObject || !g_gameObjectSetActive || !g_gameObjectSetActive->methodPointer) return;
+    using FnSetActive = void (*)(Il2CppObject*, bool, const MethodInfo*);
+    auto fn = reinterpret_cast<FnSetActive>(g_gameObjectSetActive->methodPointer);
+    fn(gameObject, active, g_gameObjectSetActive);
+}
+
+Il2CppObject* GetComponentInChildrenByClass(Il2CppObject* gameObject, Il2CppClass* klass, bool includeInactive) {
+    EnsureUnityHelpers();
+    if (!gameObject || !klass || !g_gameObjectGetComponentInChildrenTypeBool ||
+        !g_gameObjectGetComponentInChildrenTypeBool->methodPointer) {
+        return nullptr;
     }
-    if (g_transformSetEulerAngles && g_transformSetEulerAngles->methodPointer) {
-        auto setEuler = reinterpret_cast<FnSetVec3>(g_transformSetEulerAngles->methodPointer);
-        setEuler(tf, Vec3{0.0f, yawDeg, 0.0f}, g_transformSetEulerAngles);
-    }
+    Il2CppObject* sysType = GetSystemTypeObject(klass);
+    if (!sysType) return nullptr;
+    using FnGetComp = Il2CppObject* (*)(Il2CppObject*, Il2CppObject*, bool, const MethodInfo*);
+    auto fn = reinterpret_cast<FnGetComp>(g_gameObjectGetComponentInChildrenTypeBool->methodPointer);
+    return fn(gameObject, sysType, includeInactive, g_gameObjectGetComponentInChildrenTypeBool);
+}
+
+Il2CppObject* FindObjectOfTypeByClass(Il2CppClass* klass) {
+    EnsureUnityHelpers();
+    if (!klass || !g_objectFindObjectOfType1 || !g_objectFindObjectOfType1->methodPointer) return nullptr;
+    Il2CppObject* sysType = GetSystemTypeObject(klass);
+    if (!sysType) return nullptr;
+    using FnFind = Il2CppObject* (*)(Il2CppObject*, const MethodInfo*);
+    auto fn = reinterpret_cast<FnFind>(g_objectFindObjectOfType1->methodPointer);
+    return fn(sysType, g_objectFindObjectOfType1);
+}
+
+Il2CppObject* CloneUnityObject(Il2CppObject* original) {
+    EnsureUnityHelpers();
+    if (!original || !g_objectInstantiate1 || !g_objectInstantiate1->methodPointer) return nullptr;
+    using FnInst = Il2CppObject* (*)(Il2CppObject*, const MethodInfo*);
+    auto fn = reinterpret_cast<FnInst>(g_objectInstantiate1->methodPointer);
+    return fn(original, g_objectInstantiate1);
 }
 
 void DestroyUnityObject(Il2CppObject* obj) {
@@ -310,6 +409,140 @@ void DestroyUnityObject(Il2CppObject* obj) {
     using FnDestroy = void (*)(Il2CppObject*, const MethodInfo*);
     auto destroyFn = reinterpret_cast<FnDestroy>(g_objectDestroy->methodPointer);
     destroyFn(obj, g_objectDestroy);
+}
+
+Il2CppObject* CloneNativeMegabonkButton(Il2CppObject* templateGo,
+                                        const char* internalName,
+                                        const char* labelText,
+                                        Il2CppObject* parentTf) {
+    EnsureUnityHelpers();
+    if (!templateGo || !internalName || !labelText) return nullptr;
+
+    Il2CppObject* targetParent = parentTf;
+    if (!targetParent) {
+        Il2CppObject* origTf = GetGameObjectTransform(templateGo);
+        targetParent = GetTransformParent(origTf);
+    }
+
+    Il2CppObject* cloneGo = CloneUnityObject(templateGo);
+    if (!cloneGo) return nullptr;
+
+    Il2CppObject* cloneTf = GetGameObjectTransform(cloneGo);
+    if (cloneTf && targetParent) {
+        SetTransformParent(cloneTf, targetParent, false);
+    }
+    SetObjectName(cloneGo, internalName);
+    SetGameObjectActive(cloneGo, true);
+
+    // Strip any LocalizeStringEvent so Unity Localization never overwrites our custom button text
+    if (g_cLocalizeStringEvent) {
+        for (int tries = 0; tries < 4; ++tries) {
+            Il2CppObject* loc = GetComponentInChildrenByClass(cloneGo, g_cLocalizeStringEvent, true);
+            if (!loc) break;
+            DestroyUnityObject(loc);
+        }
+    }
+
+    // Set the native TextMeshPro label text
+    if (g_cTmpText && g_tmpSetText && g_tmpSetText->methodPointer) {
+        Il2CppObject* tmp = GetComponentInChildrenByClass(cloneGo, g_cTmpText, true);
+        if (tmp) {
+            using FnSetText = void (*)(Il2CppObject*, Il2CppString*, const MethodInfo*);
+            auto setText = reinterpret_cast<FnSetText>(g_tmpSetText->methodPointer);
+            setText(tmp, g_api.string_new(labelText), g_tmpSetText);
+        }
+    }
+
+    log::Info("Cloned native Megabonk button '%s' -> label '%s'", internalName, labelText);
+    return cloneGo;
+}
+
+bool GetTransformWorldPosition(Il2CppObject* transform, Vec3& outPos, float& outYawDeg) {
+    EnsureUnityHelpers();
+    if (!transform || !g_transformGetPosition || !g_transformGetPosition->methodPointer) return false;
+    using FnGetVec3 = Vec3 (*)(Il2CppObject*, const MethodInfo*);
+    auto getPos = reinterpret_cast<FnGetVec3>(g_transformGetPosition->methodPointer);
+    outPos = getPos(transform, g_transformGetPosition);
+
+    if (g_transformGetEulerAngles && g_transformGetEulerAngles->methodPointer) {
+        auto getEuler = reinterpret_cast<FnGetVec3>(g_transformGetEulerAngles->methodPointer);
+        Vec3 euler = getEuler(transform, g_transformGetEulerAngles);
+        outYawDeg = euler.y;
+    }
+    return true;
+}
+
+bool GetComponentWorldPosition(Il2CppObject* component, Vec3& outPos, float& outYawDeg) {
+    Il2CppObject* tf = GetComponentTransform(component);
+    return GetTransformWorldPosition(tf, outPos, outYawDeg);
+}
+
+void SetTransformWorldPosition(Il2CppObject* transform, const Vec3& pos, float yawDeg) {
+    EnsureUnityHelpers();
+    if (!transform) return;
+    using FnSetVec3 = void (*)(Il2CppObject*, Vec3, const MethodInfo*);
+    if (g_transformSetPosition && g_transformSetPosition->methodPointer) {
+        auto setPos = reinterpret_cast<FnSetVec3>(g_transformSetPosition->methodPointer);
+        setPos(transform, pos, g_transformSetPosition);
+    }
+    if (g_transformSetEulerAngles && g_transformSetEulerAngles->methodPointer) {
+        auto setEuler = reinterpret_cast<FnSetVec3>(g_transformSetEulerAngles->methodPointer);
+        setEuler(transform, Vec3{0.0f, yawDeg, 0.0f}, g_transformSetEulerAngles);
+    }
+}
+
+void SetObjectWorldPosition(Il2CppObject* gameObject, const Vec3& pos, float yawDeg) {
+    Il2CppObject* tf = GetGameObjectTransform(gameObject);
+    if (!tf) return;
+    SetTransformWorldPosition(tf, pos, yawDeg);
+}
+
+Il2CppObject* CreateRemoteMarkerObject(const char* name, const Vec3& pos) {
+    EnsureUnityHelpers();
+    if (!g_gameObjectCreatePrimitive || !g_gameObjectCreatePrimitive->methodPointer) {
+        return nullptr;
+    }
+    using FnCreatePrimitive = Il2CppObject* (*)(int32_t, const MethodInfo*);
+    auto createFn = reinterpret_cast<FnCreatePrimitive>(g_gameObjectCreatePrimitive->methodPointer);
+    Il2CppObject* go = createFn(1, g_gameObjectCreatePrimitive); // PrimitiveType::Capsule
+    if (!go) return nullptr;
+
+    SetObjectName(go, name ? name : "MBCoop_RemoteAvatar");
+
+    // Remove Collider so remote avatars never block bullets or movement
+    if (g_gameObjectGetComponentByName && g_gameObjectGetComponentByName->methodPointer) {
+        using FnGetCompStr = Il2CppObject* (*)(Il2CppObject*, Il2CppString*, const MethodInfo*);
+        auto getComp = reinterpret_cast<FnGetCompStr>(g_gameObjectGetComponentByName->methodPointer);
+        Il2CppObject* col = getComp(go, g_api.string_new("Collider"), g_gameObjectGetComponentByName);
+        if (col) DestroyUnityObject(col);
+    }
+
+    Il2CppObject* tf = GetGameObjectTransform(go);
+    if (tf && g_transformSetLocalScale && g_transformSetLocalScale->methodPointer) {
+        using FnSetVec3 = void (*)(Il2CppObject*, Vec3, const MethodInfo*);
+        auto setScale = reinterpret_cast<FnSetVec3>(g_transformSetLocalScale->methodPointer);
+        setScale(tf, Vec3{0.85f, 1.0f, 0.85f}, g_transformSetLocalScale);
+    }
+    SetObjectWorldPosition(go, Vec3{pos.x, pos.y + 1.0f, pos.z}, 0.0f);
+    return go;
+}
+
+bool CameraWorldToScreenPoint(Il2CppObject* camera, const Vec3& worldPos, Vec3& outScreen) {
+    EnsureUnityHelpers();
+    if (!camera || !g_cameraWorldToScreen1 || !g_cameraWorldToScreen1->methodPointer) return false;
+    using FnW2S = Vec3 (*)(Il2CppObject*, Vec3, const MethodInfo*);
+    auto fn = reinterpret_cast<FnW2S>(g_cameraWorldToScreen1->methodPointer);
+    outScreen = fn(camera, worldPos, g_cameraWorldToScreen1);
+    return outScreen.z > 0.0f;
+}
+
+bool CameraWorldToViewportPoint(Il2CppObject* camera, const Vec3& worldPos, Vec3& outViewport) {
+    EnsureUnityHelpers();
+    if (!camera || !g_cameraWorldToViewport1 || !g_cameraWorldToViewport1->methodPointer) return false;
+    using FnW2V = Vec3 (*)(Il2CppObject*, Vec3, const MethodInfo*);
+    auto fn = reinterpret_cast<FnW2V>(g_cameraWorldToViewport1->methodPointer);
+    outViewport = fn(camera, worldPos, g_cameraWorldToViewport1);
+    return outViewport.z > 0.0f;
 }
 
 } // namespace mbcoop::il2cpp

@@ -4,9 +4,11 @@
 
 namespace mbcoop::ui {
 
-// Renders the fully integrated clickable Multiplayer UI across Main Menu,
-// Pause Menu, In-Game Squad HUD, Friend Radar Minimap, Full Tactical Map,
-// and Multiplayer Hub panels (zero keyboard shortcuts required).
-void RenderCoopOverlay(CoopModalTab modalTab, bool fullMapOpen);
+// Renders seamless, native-matched Co-op elements ONLY when contextually active:
+//   - Overhead 3D character plates & compact top Lobby bar inside Play -> Character Select
+//   - Friend name/distance tags & pulsing pings directly on Megabonk's existing FullMap
+//   - In-place Voice Chat / Join Lobby / Co-op Lobby panels opened by native Megabonk buttons
+//   - Minimal frameless squad status & Co-op Challenge progress during active Co-op runs
+void RenderCoopOverlay(CoopModalTab modalTab);
 
 } // namespace mbcoop::ui

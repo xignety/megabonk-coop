@@ -168,13 +168,28 @@ public:
     std::deque<ToastNotification> toasts;
     std::deque<ChatMessage> chatLog;
 
-    // Hook telemetry & live game UI screen state (drives integrated UI automatically)
+    // Hook telemetry & live game UI screen state (drives native integrated UI)
     bool il2cppReady = false;
     bool hooksInstalled = false;
-    bool inMainMenu = true;       // True while on Main Menu (before entering a run)
-    bool isGamePaused = false;    // True while PauseUi is open during a run
-    bool pauseMapActive = false;  // True when player opens the Pause Menu's Map tab
+    bool inMainMenu = true;        // True while on MainMenu
+    bool inCharacterLobby = false; // True while inside Play -> CharacterMenu (prior to Map Selection)
+    bool isGamePaused = false;     // True while PauseUi is open during a run
+    bool pauseMapActive = false;   // True when player opens Pause Menu's Map tab
+    bool fullMapOpen = false;      // True when Megabonk's existing FullMap is open
     std::string hookSummary = "Waiting for GameAssembly.dll...";
+
+    // Projected screen coordinates for the 4 standing 3D characters in the Play Lobby
+    std::array<bool, kMaxPlayers> lobbySlotVisible{};
+    std::array<float, kMaxPlayers> lobbySlotScreenX{};
+    std::array<float, kMaxPlayers> lobbySlotScreenY{};
+
+    // Projected viewport coordinates (0..1) of teammates & pings on Megabonk's existing FullMap
+    std::array<bool, kMaxPlayers> fullMapFriendVisible{};
+    std::array<float, kMaxPlayers> fullMapFriendVpX{};
+    std::array<float, kMaxPlayers> fullMapFriendVpY{};
+    std::array<bool, kMaxPlayers> fullMapPingVisible{};
+    std::array<float, kMaxPlayers> fullMapPingVpX{};
+    std::array<float, kMaxPlayers> fullMapPingVpY{};
 
     void ResetSessionLocked() {
         mode = SessionMode::Offline;

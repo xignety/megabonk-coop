@@ -6,10 +6,9 @@ namespace mbcoop::ui {
 
 enum class CoopModalTab : int {
     None = -1,
-    Lobby = 0,
-    RulesAndChallenges = 1,
-    Voice = 2,
-    MapAndChat = 3
+    Lobby = 0,       // Opened by native Pause Menu "CO-OP LOBBY" button
+    JoinLobby = 1,   // Opened by native Play / Character Menu "JOIN LOBBY" button
+    Voice = 2        // Opened by native Main Menu / Pause Menu "VOICE CHAT" button
 };
 
 bool InstallDx11Hook();
@@ -19,8 +18,5 @@ uint64_t GetPresentedFrameCount();
 CoopModalTab GetActiveModalTab();
 void OpenModalTab(CoopModalTab tab);
 void CloseModal();
-
-bool IsFullMapOpen();
-void SetFullMapOpen(bool open);
 
 } // namespace mbcoop::ui

@@ -47,20 +47,19 @@ Players install the mod by dropping a single **`version.dll`** file directly int
 
 ---
 
-## Using the Integrated Multiplayer UI (No Shortcuts Needed)
+## Seamless Native Megabonk UI Integration (Zero Separate Menus)
 
-- **Main Menu (`MEGABONK CO-OP MULTIPLAYER` dock):**
-  - Click **Lobbies** to host a P2P lobby (auto-generates copyable Internet & LAN/VPN invite codes + automatic UPnP port forwarding), join via invite code, pick a friend's lobby from the **Open Lobbies** browser, or connect via **Direct IP:Port**.
-  - Click **Rules & Goals** to toggle **Shared XP**, **Shared Items**, **Co-op Challenges**, and the **Shared Map Seed**.
-  - Click **Voice** for native WASAPI voice chat controls (Push-to-Talk or Open Mic, live mic level bar, mute, and per-friend volume mixer).
-  - Click **Map & Chat** for Squad Chat and Friend Radar settings.
-  - Click **Hide** anytime to collapse the panel into a compact **CO-OP MULTIPLAYER** button on the Main Menu.
-- **Pause Menu (`Esc` during a run):**
-  - A native **CO-OP MULTIPLAYER** command sidebar automatically appears on the Pause Menu with 1-click buttons for **Co-op Lobby & Friends**, **Friend Tactical Map**, **Shared XP / Items & Challenges**, **Voice Chat & Mixer**, **Squad Chat**, and **Quick Mute Mic**.
-  - Opening Megabonk's own Pause **Map** tab automatically overlays the interactive **Friend Tactical Map** (left-click anywhere to drop a 12-second ping visible to all friends).
-- **In-Game HUD:**
-  - Top-left: Squad Party HUD, active Co-op Challenge progress bars, and clickable **`Co-op`**, **`Map`**, **`Mic`**, and **`Voice`** buttons.
-  - Top-right: Live **Squad Radar Minimap** showing all friends, distances, facing arrows, Boss marker, and a clickable **`Full Map`** button.
+Every multiplayer feature is built directly into Megabonk's own Unity UI using cloned native Megabonk buttons, 3D character showcases, and Megabonk's existing maps:
+
+- **Main Menu:** Adds a native **`VOICE CHAT`** button cloned directly from Megabonk's own Main Menu buttons (matching the exact font, layout, hover animation, and SFX). Zero extra overlay windows on the Main Menu.
+- **Play → Character Selection Lobby (4 Standing 3D Characters Prior to Map Selection):**
+  - Inside Megabonk's **Play** flow (`CharacterMenu` + `CharacterDisplay`), adds native **`HOST CO-OP`** and **`JOIN LOBBY`** buttons.
+  - When hosting or joining a Peer-to-Peer lobby, **up to 4 standing 3D animated Megabonk character slots** appear side-by-side in the character showcase prior to selecting a map—updating live as friends join or switch characters!
+  - Displays the copyable **P2P Lobby Code (`MB-XXXXX-XXXXX-XXXXX`)** plus inline **Shared XP**, **Shared Items**, **Co-op Challenges**, and **Shared Seed** toggles right in the Play lobby before clicking Megabonk's **Confirm** → Map Selection.
+- **Existing Minimap & Full Map Integration:**
+  - Friends appear **directly inside Megabonk's existing Minimap** (via cloned `MinimapCamera.playerIcon` icons) with **native `MinimapCamera` edge arrows** pointing to off-screen teammates in their squad color.
+  - Friends also appear on **Megabonk's existing Full Map** (`FullMap`), automatically **reveal fog-of-war** as they explore (`FullMap.QueueRevealFog`), and show clean distance & name tags directly on the map.
+- **Pause Menu (`Esc`):** Adds native **`VOICE CHAT`** and **`CO-OP LOBBY`** buttons cloned directly into Megabonk's Pause Menu button stack for mid-run mic controls, squad audio mixer, lobby invites, Shared XP/Items/Challenges toggles, and squad chat.
 
 ---
 

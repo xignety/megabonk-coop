@@ -3,6 +3,7 @@
 #include "core/coop_state.h"
 
 #include <cstdint>
+#include <string>
 #include <windows.h>
 
 namespace mbcoop::il2cpp {
@@ -50,7 +51,11 @@ struct Api {
     using FnImageGetName            = const char* (*)(const Il2CppImage*);
     using FnClassFromName           = Il2CppClass* (*)(const Il2CppImage*, const char*, const char*);
     using FnClassGetMethodFromName  = const MethodInfo* (*)(Il2CppClass*, const char*, int);
+    using FnClassGetMethods         = const MethodInfo* (*)(Il2CppClass*, void**);
     using FnClassGetFieldFromName   = Il2CppFieldInfo* (*)(Il2CppClass*, const char*);
+    using FnClassGetType            = const Il2CppType* (*)(Il2CppClass*);
+    using FnTypeGetObject           = Il2CppObject* (*)(const Il2CppType*);
+    using FnMethodIsGeneric         = bool (*)(const MethodInfo*);
     using FnFieldGetOffset          = size_t (*)(Il2CppFieldInfo*);
     using FnFieldGetValue           = void (*)(Il2CppObject*, Il2CppFieldInfo*, void*);
     using FnFieldSetValue           = void (*)(Il2CppObject*, Il2CppFieldInfo*, void*);
@@ -64,6 +69,8 @@ struct Api {
     using FnThreadAttach            = Il2CppThread* (*)(Il2CppDomain*);
     using FnThreadDetach            = void (*)(Il2CppThread*);
     using FnStringNew               = Il2CppString* (*)(const char*);
+    using FnStringChars             = const wchar_t* (*)(Il2CppString*);
+    using FnStringLength            = int32_t (*)(Il2CppString*);
     using FnObjectGetClass          = Il2CppClass* (*)(Il2CppObject*);
     using FnClassGetName            = const char* (*)(Il2CppClass*);
 
@@ -73,7 +80,11 @@ struct Api {
     FnImageGetName           image_get_name = nullptr;
     FnClassFromName          class_from_name = nullptr;
     FnClassGetMethodFromName class_get_method_from_name = nullptr;
+    FnClassGetMethods        class_get_methods = nullptr;
     FnClassGetFieldFromName  class_get_field_from_name = nullptr;
+    FnClassGetType           class_get_type = nullptr;
+    FnTypeGetObject          type_get_object = nullptr;
+    FnMethodIsGeneric        method_is_generic = nullptr;
     FnFieldGetOffset         field_get_offset = nullptr;
     FnFieldGetValue          field_get_value = nullptr;
     FnFieldSetValue          field_set_value = nullptr;
@@ -87,6 +98,8 @@ struct Api {
     FnThreadAttach           thread_attach = nullptr;
     FnThreadDetach           thread_detach = nullptr;
     FnStringNew              string_new = nullptr;
+    FnStringChars            string_chars = nullptr;
+    FnStringLength           string_length = nullptr;
     FnObjectGetClass         object_get_class = nullptr;
     FnClassGetName           class_get_name = nullptr;
 
@@ -100,9 +113,12 @@ bool Initialize();
 const Il2CppImage* FindImage(const char* imageName);
 Il2CppClass* FindClass(const char* imageName, const char* namespaze, const char* name);
 const MethodInfo* FindMethod(Il2CppClass* klass, const char* name, int argCount);
+const MethodInfo* FindNonGenericMethod(Il2CppClass* klass, const char* name, int argCount);
 Il2CppFieldInfo* FindField(Il2CppClass* klass, const char* name);
+Il2CppObject* GetSystemTypeObject(Il2CppClass* klass);
+std::string Il2CppStringToUtf8(Il2CppString* str);
 
-// Safe field readers/writers that automatically handle int32 vs float types.
+// Safe field readers/writers
 bool ReadPtrField(Il2CppObject* obj, Il2CppFieldInfo* field, void** outPtr);
 bool ReadStaticPtrField(Il2CppFieldInfo* field, void** outPtr);
 float ReadNumericField(Il2CppObject* obj, Il2CppFieldInfo* field, float fallback = 0.0f);
@@ -110,11 +126,36 @@ int32_t ReadIntField(Il2CppObject* obj, Il2CppFieldInfo* field, int32_t fallback
 bool WriteIntField(Il2CppObject* obj, Il2CppFieldInfo* field, int32_t value);
 bool ReadBoolField(Il2CppObject* obj, Il2CppFieldInfo* field, bool fallback = false);
 
-// UnityEngine.CoreModule helpers (must be invoked on Unity main thread)
-bool GetComponentWorldPosition(Il2CppObject* component, Vec3& outPos, float& outYawDeg);
-Il2CppObject* CreateRemoteMarkerObject(const char* name, const Vec3& pos);
-void SetObjectWorldPosition(Il2CppObject* gameObject, const Vec3& pos, float yawDeg);
-void DestroyUnityObject(Il2CppObject* obj);
+// UnityEngine / UI / TextMeshPro native helpers (call strictly on Unity main thread)
+std::string GetObjectName(Il2CppObject* unityObj);
+void SetObjectName(Il2CppObject* unityObj, const char* name);
+Il2CppObject* GetComponentGameObject(Il2CppObject* component);
+Il2CppObject* GetComponentTransform(Il2CppObject* component);
 Il2CppObject* GetGameObjectTransform(Il2CppObject* gameObject);
+Il2CppObject* GetTransformParent(Il2CppObject* transform);
+void SetTransformParent(Il2CppObject* transform, Il2CppObject* parent, bool worldPositionStays);
+int32_t GetTransformChildCount(Il2CppObject* transform);
+Il2CppObject* GetTransformChild(Il2CppObject* transform, int32_t index);
+void SetGameObjectActive(Il2CppObject* gameObject, bool active);
+Il2CppObject* GetComponentInChildrenByClass(Il2CppObject* gameObject, Il2CppClass* klass, bool includeInactive = true);
+Il2CppObject* FindObjectOfTypeByClass(Il2CppClass* klass);
+Il2CppObject* CloneUnityObject(Il2CppObject* original);
+void DestroyUnityObject(Il2CppObject* obj);
+
+// Clones an existing native Megabonk UI button GameObject into parentTf (or same parent),
+// strips Unity Localization so label never reverts, renames it, and sets its TMP_Text label.
+Il2CppObject* CloneNativeMegabonkButton(Il2CppObject* templateGo,
+                                        const char* internalName,
+                                        const char* labelText,
+                                        Il2CppObject* parentTf = nullptr);
+
+// Transform & Camera helpers
+bool GetComponentWorldPosition(Il2CppObject* component, Vec3& outPos, float& outYawDeg);
+bool GetTransformWorldPosition(Il2CppObject* transform, Vec3& outPos, float& outYawDeg);
+void SetTransformWorldPosition(Il2CppObject* transform, const Vec3& pos, float yawDeg);
+void SetObjectWorldPosition(Il2CppObject* gameObject, const Vec3& pos, float yawDeg);
+Il2CppObject* CreateRemoteMarkerObject(const char* name, const Vec3& pos);
+bool CameraWorldToScreenPoint(Il2CppObject* camera, const Vec3& worldPos, Vec3& outScreen);
+bool CameraWorldToViewportPoint(Il2CppObject* camera, const Vec3& worldPos, Vec3& outViewport);
 
 } // namespace mbcoop::il2cpp
