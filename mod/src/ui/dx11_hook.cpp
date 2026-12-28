@@ -33,6 +33,7 @@ WNDPROC                 g_origWndProc = nullptr;
 bool g_imguiReady = false;
 std::atomic<int>  g_activeModalTab{static_cast<int>(CoopModalTab::None)};
 std::atomic<bool> g_fullMapOpen{false};
+std::atomic<uint64_t> g_presentedFrames{0};
 
 void CreateRenderTarget(IDXGISwapChain* swapChain) {
     if (g_rtv) {
@@ -116,6 +117,7 @@ LRESULT CALLBACK Hook_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 }
 
 HRESULT __stdcall Hook_Present(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags) {
+    g_presentedFrames.fetch_add(1, std::memory_order_relaxed);
     if (!g_imguiReady) {
         if (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&g_device))) && g_device) {
             g_device->GetImmediateContext(&g_context);
@@ -185,6 +187,10 @@ HRESULT __stdcall Hook_ResizeBuffers(IDXGISwapChain* swapChain, UINT bufferCount
 }
 
 } // namespace
+
+uint64_t GetPresentedFrameCount() {
+    return g_presentedFrames.load(std::memory_order_relaxed);
+}
 
 CoopModalTab GetActiveModalTab() {
     return static_cast<CoopModalTab>(g_activeModalTab.load());

@@ -579,10 +579,36 @@ bool HookMethod(const MethodInfo* m, void* detour, Fn& origOut, const char* labe
     return true;
 }
 
+struct ScopedIl2CppThread {
+    il2cpp::Il2CppThread* thread = nullptr;
+    ScopedIl2CppThread() {
+        auto& api = il2cpp::GetApi();
+        if (api.initialized && api.domain_get && api.thread_attach) {
+            if (auto* dom = api.domain_get()) {
+                thread = api.thread_attach(dom);
+            }
+        }
+    }
+    ~ScopedIl2CppThread() {
+        auto& api = il2cpp::GetApi();
+        if (thread && api.thread_detach) {
+            api.thread_detach(thread);
+        }
+    }
+};
+
 } // namespace
 
 bool InstallGameHooks() {
     if (!il2cpp::Initialize()) {
+        return false;
+    }
+
+    // Register this native thread with Unity's Boehm GC before calling any IL2CPP
+    // metadata/class APIs, and detach cleanly before returning so GC never aborts.
+    ScopedIl2CppThread gcGuard;
+    if (!gcGuard.thread) {
+        log::Warn("il2cpp_thread_attach returned null; waiting for IL2CPP runtime to finish booting...");
         return false;
     }
 
