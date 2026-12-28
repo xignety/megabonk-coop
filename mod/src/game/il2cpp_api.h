@@ -50,6 +50,13 @@ struct Vec2 {
     float y = 0.0f;
 };
 
+struct UnityRect {
+    float x = 0.0f;
+    float y = 0.0f;
+    float width = 0.0f;
+    float height = 0.0f;
+};
+
 struct SavedRectLayout {
     bool valid = false;
     Il2CppObject* origParent = nullptr;
@@ -170,7 +177,7 @@ Il2CppObject* CloneNativeMegabonkButton(Il2CppObject* templateGo,
                                         const char* labelText,
                                         Il2CppObject* parentTf = nullptr);
 void SetNativeButtonLabel(Il2CppObject* buttonGo, const char* labelText);
-void SetRectTransformNormalizedBox(Il2CppObject* go, Vec2 anchorMin, Vec2 anchorMax);
+void SetRectTransformNormalizedBox(Il2CppObject* go, Vec2 anchorMin, Vec2 anchorMax, float uiScale = 1.0f);
 void SetCursorUnlockedAndVisible(bool unlockedAndVisible);
 
 // Transform, Camera, Light & 3D Primitive helpers

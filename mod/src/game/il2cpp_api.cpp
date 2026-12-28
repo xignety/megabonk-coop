@@ -59,6 +59,8 @@ const MethodInfo* g_rtGetOffsetMin = nullptr;
 const MethodInfo* g_rtSetOffsetMin = nullptr;
 const MethodInfo* g_rtGetOffsetMax = nullptr;
 const MethodInfo* g_rtSetOffsetMax = nullptr;
+const MethodInfo* g_rtSetPivot     = nullptr;
+const MethodInfo* g_rtGetRect      = nullptr;
 
 Il2CppClass* g_cGridLayout = nullptr;
 const MethodInfo* g_gridGetCellSize = nullptr;
@@ -176,6 +178,8 @@ void EnsureUnityHelpers() {
         g_rtSetOffsetMin = FindNonGenericMethod(g_cRectTransform, "set_offsetMin", 1);
         g_rtGetOffsetMax = FindNonGenericMethod(g_cRectTransform, "get_offsetMax", 0);
         g_rtSetOffsetMax = FindNonGenericMethod(g_cRectTransform, "set_offsetMax", 1);
+        g_rtSetPivot     = FindNonGenericMethod(g_cRectTransform, "set_pivot", 1);
+        g_rtGetRect      = FindNonGenericMethod(g_cRectTransform, "get_rect", 0);
     }
     g_cGridLayout = FindClass("UnityEngine.UI.dll", "UnityEngine.UI", "GridLayoutGroup");
     if (g_cGridLayout) {
@@ -564,18 +568,29 @@ void SetNativeButtonLabel(Il2CppObject* buttonGo, const char* labelText) {
     }
 }
 
-void SetRectTransformNormalizedBox(Il2CppObject* go, Vec2 anchorMin, Vec2 anchorMax) {
+void SetRectTransformNormalizedBox(Il2CppObject* go, Vec2 anchorMin, Vec2 anchorMax, float uiScale) {
     EnsureUnityHelpers();
     if (!go || !g_cRectTransform) return;
     Il2CppObject* rt = GetComponentInChildrenByClass(go, g_cRectTransform, true);
     if (!rt) return;
 
+    float s = (uiScale > 0.1f && uiScale <= 2.0f) ? uiScale : 1.0f;
+    // Compensate anchor box by 1/s around center so the visual on-screen rectangle after
+    // localScale=s matches [anchorMin .. anchorMax] EXACTLY on every resolution!
+    float cx = (anchorMin.x + anchorMax.x) * 0.5f;
+    float cy = (anchorMin.y + anchorMax.y) * 0.5f;
+    float hw = ((anchorMax.x - anchorMin.x) * 0.5f) / s;
+    float hh = ((anchorMax.y - anchorMin.y) * 0.5f) / s;
+
     using FnSetVec2 = void (*)(Il2CppObject*, Vec2, const MethodInfo*);
+    if (g_rtSetPivot && g_rtSetPivot->methodPointer) {
+        reinterpret_cast<FnSetVec2>(g_rtSetPivot->methodPointer)(rt, Vec2{0.5f, 0.5f}, g_rtSetPivot);
+    }
     if (g_rtSetAnchorMin && g_rtSetAnchorMin->methodPointer) {
-        reinterpret_cast<FnSetVec2>(g_rtSetAnchorMin->methodPointer)(rt, anchorMin, g_rtSetAnchorMin);
+        reinterpret_cast<FnSetVec2>(g_rtSetAnchorMin->methodPointer)(rt, Vec2{cx - hw, cy - hh}, g_rtSetAnchorMin);
     }
     if (g_rtSetAnchorMax && g_rtSetAnchorMax->methodPointer) {
-        reinterpret_cast<FnSetVec2>(g_rtSetAnchorMax->methodPointer)(rt, anchorMax, g_rtSetAnchorMax);
+        reinterpret_cast<FnSetVec2>(g_rtSetAnchorMax->methodPointer)(rt, Vec2{cx + hw, cy + hh}, g_rtSetAnchorMax);
     }
     if (g_rtSetOffsetMin && g_rtSetOffsetMin->methodPointer) {
         reinterpret_cast<FnSetVec2>(g_rtSetOffsetMin->methodPointer)(rt, Vec2{0.0f, 0.0f}, g_rtSetOffsetMin);
@@ -583,7 +598,7 @@ void SetRectTransformNormalizedBox(Il2CppObject* go, Vec2 anchorMin, Vec2 anchor
     if (g_rtSetOffsetMax && g_rtSetOffsetMax->methodPointer) {
         reinterpret_cast<FnSetVec2>(g_rtSetOffsetMax->methodPointer)(rt, Vec2{0.0f, 0.0f}, g_rtSetOffsetMax);
     }
-    SetTransformLocalScale(rt, Vec3{1.0f, 1.0f, 1.0f});
+    SetTransformLocalScale(rt, Vec3{s, s, 1.0f});
 }
 
 void SetCursorUnlockedAndVisible(bool unlockedAndVisible) {
@@ -838,14 +853,41 @@ bool DockGridAsBottomSingleRow(Il2CppObject* gridGo, Il2CppObject* targetCanvasT
     if (g_rtGetOffsetMin) outSaved.offsetMin = reinterpret_cast<FnGetVec2>(g_rtGetOffsetMin->methodPointer)(rt, g_rtGetOffsetMin);
     if (g_rtGetOffsetMax) outSaved.offsetMax = reinterpret_cast<FnGetVec2>(g_rtGetOffsetMax->methodPointer)(rt, g_rtGetOffsetMax);
 
-    // Reparent onto the main Canvas and anchor into one long bottom row (never blocks the campfire!)
+    // Reparent onto the main Canvas and anchor into one large, clean bottom row (never blocks campfire!)
     SetTransformParent(rt, targetCanvasTf, false);
-    if (g_rtSetAnchorMin) reinterpret_cast<FnSetVec2>(g_rtSetAnchorMin->methodPointer)(rt, Vec2{0.02f, 0.015f}, g_rtSetAnchorMin);
-    if (g_rtSetAnchorMax) reinterpret_cast<FnSetVec2>(g_rtSetAnchorMax->methodPointer)(rt, Vec2{0.98f, 0.135f}, g_rtSetAnchorMax);
+    if (g_rtSetAnchorMin) reinterpret_cast<FnSetVec2>(g_rtSetAnchorMin->methodPointer)(rt, Vec2{0.015f, 0.015f}, g_rtSetAnchorMin);
+    if (g_rtSetAnchorMax) reinterpret_cast<FnSetVec2>(g_rtSetAnchorMax->methodPointer)(rt, Vec2{0.985f, 0.165f}, g_rtSetAnchorMax);
     if (g_rtSetOffsetMin) reinterpret_cast<FnSetVec2>(g_rtSetOffsetMin->methodPointer)(rt, Vec2{0.0f, 0.0f}, g_rtSetOffsetMin);
     if (g_rtSetOffsetMax) reinterpret_cast<FnSetVec2>(g_rtSetOffsetMax->methodPointer)(rt, Vec2{0.0f, 0.0f}, g_rtSetOffsetMax);
+    SetTransformLocalScale(rt, Vec3{1.0f, 1.0f, 1.0f});
 
-    // Reconfigure GridLayoutGroup into 1 single centered horizontal row of Megabonk portrait tiles
+    // Auto-calculate generous portrait tile size from Canvas width & character count so tiles are large
+    // and cleanly spaced in 1 single horizontal row without overflowing or overlapping!
+    float canvasW = 1920.0f;
+    float canvasH = 1080.0f;
+    if (g_rtGetRect && g_rtGetRect->methodPointer) {
+        Il2CppObject* canvasGo = GetComponentGameObject(targetCanvasTf);
+        Il2CppObject* canvasRt = canvasGo ? GetComponentInChildrenByClass(canvasGo, g_cRectTransform, true) : nullptr;
+        if (canvasRt) {
+            using FnGetRect = UnityRect (*)(Il2CppObject*, const MethodInfo*);
+            UnityRect r = reinterpret_cast<FnGetRect>(g_rtGetRect->methodPointer)(canvasRt, g_rtGetRect);
+            if (r.width > 400.0f && r.height > 300.0f) {
+                canvasW = r.width;
+                canvasH = r.height;
+            }
+        }
+    }
+    int32_t tileCount = GetTransformChildCount(rt);
+    if (tileCount < 10) tileCount = 21;
+    float rowW = canvasW * 0.96f;
+    float rowH = canvasH * 0.145f;
+    float spacingX = 7.0f;
+    float cellByW = (rowW - spacingX * static_cast<float>(tileCount - 1)) / static_cast<float>(tileCount);
+    float cell = (cellByW < rowH) ? cellByW : rowH;
+    if (cell < 52.0f) cell = 52.0f;
+    if (cell > 110.0f) cell = 110.0f;
+
+    // Reconfigure GridLayoutGroup into 1 single centered horizontal row of large Megabonk portrait tiles
     if (g_cGridLayout) {
         Il2CppObject* grid = GetComponentInChildrenByClass(gridGo, g_cGridLayout, true);
         if (grid) {
@@ -858,14 +900,15 @@ bool DockGridAsBottomSingleRow(Il2CppObject* gridGo, Il2CppObject* targetCanvasT
 
             if (g_gridSetConstraint) reinterpret_cast<FnSetInt>(g_gridSetConstraint->methodPointer)(grid, 2, g_gridSetConstraint); // FixedRowCount
             if (g_gridSetConstraintCount) reinterpret_cast<FnSetInt>(g_gridSetConstraintCount->methodPointer)(grid, 1, g_gridSetConstraintCount);
-            if (g_gridSetCellSize) reinterpret_cast<FnSetVec2>(g_gridSetCellSize->methodPointer)(grid, Vec2{50.0f, 50.0f}, g_gridSetCellSize);
-            if (g_gridSetSpacing) reinterpret_cast<FnSetVec2>(g_gridSetSpacing->methodPointer)(grid, Vec2{5.0f, 4.0f}, g_gridSetSpacing);
+            if (g_gridSetCellSize) reinterpret_cast<FnSetVec2>(g_gridSetCellSize->methodPointer)(grid, Vec2{cell, cell}, g_gridSetCellSize);
+            if (g_gridSetSpacing) reinterpret_cast<FnSetVec2>(g_gridSetSpacing->methodPointer)(grid, Vec2{spacingX, 4.0f}, g_gridSetSpacing);
             if (g_layoutSetChildAlign) reinterpret_cast<FnSetInt>(g_layoutSetChildAlign->methodPointer)(grid, 4, g_layoutSetChildAlign); // MiddleCenter
         }
     }
 
     SetGameObjectActive(gridGo, true);
-    log::Info("Docked native Megabonk CharacterMenu grid into single bottom lobby row");
+    log::Info("Docked native Megabonk CharacterMenu grid (%d tiles, cell=%.1fpx on %.0fx%.0f canvas)",
+              tileCount, cell, canvasW, canvasH);
     return true;
 }
 

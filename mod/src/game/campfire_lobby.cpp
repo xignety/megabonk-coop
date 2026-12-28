@@ -582,23 +582,26 @@ void SpawnNativeLobbyButtons(const LobbyRuntimeRefs& refs, Il2CppObject* canvasT
     if (!smallTpl) return;
 
     auto makeBtn = [&](Il2CppObject* tpl, const char* name, const char* label,
-                       il2cpp::Vec2 aMin, il2cpp::Vec2 aMax) -> Il2CppObject* {
+                       il2cpp::Vec2 aMin, il2cpp::Vec2 aMax, float scale) -> Il2CppObject* {
         Il2CppObject* b = il2cpp::CloneNativeMegabonkButton(tpl, name, label, canvasTf);
-        if (b) il2cpp::SetRectTransformNormalizedBox(b, aMin, aMax);
+        if (b) il2cpp::SetRectTransformNormalizedBox(b, aMin, aMax, scale);
         return b;
     };
 
-    // Exact native Megabonk buttons docked neatly along the top edge (zero separate overlay windows!)
-    g_scene.nativeBtns.btnBack        = makeBtn(smallTpl, "MBCoop_Lobby_Back",        "BACK",         {0.015f, 0.910f}, {0.105f, 0.972f});
-    g_scene.nativeBtns.btnHost        = makeBtn(smallTpl, "MBCoop_Lobby_Host",        "HOST LOBBY",   {0.115f, 0.910f}, {0.260f, 0.972f});
-    g_scene.nativeBtns.btnJoin        = makeBtn(smallTpl, "MBCoop_Lobby_Join",        "JOIN LOBBY",   {0.270f, 0.910f}, {0.405f, 0.972f});
-    g_scene.nativeBtns.btnSharedXp    = makeBtn(smallTpl, "MBCoop_Lobby_SharedXp",    "XP SHARE: ON", {0.420f, 0.910f}, {0.555f, 0.972f});
-    g_scene.nativeBtns.btnSharedItems = makeBtn(smallTpl, "MBCoop_Lobby_SharedItems", "ITEMS: ON",    {0.565f, 0.910f}, {0.695f, 0.972f});
-    g_scene.nativeBtns.btnChallenges  = makeBtn(smallTpl, "MBCoop_Lobby_Challenges",  "CHALLENGES",   {0.705f, 0.910f}, {0.845f, 0.972f});
-    g_scene.nativeBtns.btnVoice       = makeBtn(smallTpl, "MBCoop_Lobby_Voice",       "VOICE CHAT",   {0.855f, 0.910f}, {0.985f, 0.972f});
+    // Neatly organized, compact, non-overlapping native Megabonk buttons along top-left & top-right
+    // (leaves the entire center sky and campfire scene 100% unobstructed!)
+    constexpr float kTopScale = 0.56f;
+    g_scene.nativeBtns.btnBack        = makeBtn(smallTpl, "MBCoop_Lobby_Back",        "BACK",       {0.015f, 0.928f}, {0.095f, 0.975f}, kTopScale);
+    g_scene.nativeBtns.btnHost        = makeBtn(smallTpl, "MBCoop_Lobby_Host",        "HOST LOBBY", {0.107f, 0.928f}, {0.222f, 0.975f}, kTopScale);
+    g_scene.nativeBtns.btnJoin        = makeBtn(smallTpl, "MBCoop_Lobby_Join",        "JOIN LOBBY", {0.234f, 0.928f}, {0.344f, 0.975f}, kTopScale);
 
-    // Primary native Megabonk PLAY button sitting right above the bottom-right of the character row!
-    g_scene.nativeBtns.btnPlay        = makeBtn(playTpl,  "MBCoop_Lobby_Play",        "SELECT MAP",   {0.805f, 0.145f}, {0.985f, 0.222f});
+    g_scene.nativeBtns.btnSharedXp    = makeBtn(smallTpl, "MBCoop_Lobby_SharedXp",    "XP: ON",     {0.504f, 0.928f}, {0.600f, 0.975f}, kTopScale);
+    g_scene.nativeBtns.btnSharedItems = makeBtn(smallTpl, "MBCoop_Lobby_SharedItems", "ITEMS: ON",  {0.612f, 0.928f}, {0.718f, 0.975f}, kTopScale);
+    g_scene.nativeBtns.btnChallenges  = makeBtn(smallTpl, "MBCoop_Lobby_Challenges",  "CHALLENGES", {0.730f, 0.928f}, {0.858f, 0.975f}, kTopScale);
+    g_scene.nativeBtns.btnVoice       = makeBtn(smallTpl, "MBCoop_Lobby_Voice",       "VOICE CHAT", {0.870f, 0.928f}, {0.985f, 0.975f}, kTopScale);
+
+    // Sleek native Megabonk SELECT MAP button sitting cleanly above the right side of the bottom character row!
+    g_scene.nativeBtns.btnPlay        = makeBtn(playTpl,  "MBCoop_Lobby_Play",        "SELECT MAP", {0.825f, 0.185f}, {0.985f, 0.250f}, 0.68f);
 
     if (g_scene.nativeBtns.btnBack && g_scene.nativeBtns.btnPlay) {
         auto& st = CoopState::Get();
@@ -626,7 +629,7 @@ void SyncNativeLobbyButtonLabels() {
     std::string hostLbl = (mode == SessionMode::P2PHost) ? "COPY CODE"
                         : (mode == SessionMode::P2PClient ? "IN LOBBY" : "HOST LOBBY");
     std::string joinLbl = (mode == SessionMode::Offline) ? "JOIN LOBBY" : "LEAVE";
-    std::string xpLbl   = sharedXp ? "XP SHARE: ON" : "XP SHARE: OFF";
+    std::string xpLbl   = sharedXp ? "XP: ON" : "XP: OFF";
     std::string itmLbl  = sharedItems ? "ITEMS: ON" : "ITEMS: OFF";
     std::string chLbl   = challOn ? "CHALLENGES: ON" : "CHALLENGES: OFF";
 
@@ -751,11 +754,12 @@ void EnterCampfireLobby(const LobbyRuntimeRefs& refs) {
     g_scene.right = Vec3{-g_scene.forward.z, 0.0f, g_scene.forward.x};
     g_scene.stageYaw = std::atan2(g_scene.forward.x, g_scene.forward.z) * (180.0f / kPi);
 
-    // Campfire placed right in the close foreground center so it is the unmistakable main focus!
+    // Campfire placed cleanly in front of the 4 posing heroes so both the fire AND all 4 full
+    // characters (head-to-toe) are clearly framed just like the reference image!
     g_scene.campfireCenter = Vec3{
-        g_scene.stageCenter.x + g_scene.forward.x * 1.45f,
+        g_scene.stageCenter.x + g_scene.forward.x * 1.65f,
         g_scene.stageCenter.y,
-        g_scene.stageCenter.z + g_scene.forward.z * 1.45f
+        g_scene.stageCenter.z + g_scene.forward.z * 1.65f
     };
 
     BuildCampfireProps();
@@ -782,18 +786,19 @@ void UpdateLobbyCharactersAndCamera(const LobbyRuntimeRefs& refs, double now) {
     il2cpp::SetCursorUnlockedAndVisible(true);
     SyncNativeLobbyButtonLabels();
 
-    // 1. Intimate close-up campfire framing: roaring fire huge in lower-center foreground,
-    //    4 posing heroes close & clear around the back of the flames!
+    // 1. Balanced campfire framing matching the reference photo:
+    //    Campfire sits prominently in the lower-center foreground (~23% from bottom, above the character row)
+    //    while all 4 posing heroes stand fully visible head-to-toe around the back of the flames!
     Il2CppObject* camObj = nullptr;
     Vec3 camPos{
-        g_scene.campfireCenter.x + g_scene.forward.x * 2.25f,
-        g_scene.campfireCenter.y + 1.12f,
-        g_scene.campfireCenter.z + g_scene.forward.z * 2.25f
+        g_scene.campfireCenter.x + g_scene.forward.x * 3.95f,
+        g_scene.campfireCenter.y + 1.75f,
+        g_scene.campfireCenter.z + g_scene.forward.z * 3.95f
     };
     Vec3 lookTarget{
-        g_scene.campfireCenter.x - g_scene.forward.x * 0.65f,
-        g_scene.campfireCenter.y + 0.58f,
-        g_scene.campfireCenter.z - g_scene.forward.z * 0.65f
+        g_scene.stageCenter.x + g_scene.forward.x * 0.55f,
+        g_scene.stageCenter.y + 1.10f,
+        g_scene.stageCenter.z + g_scene.forward.z * 0.55f
     };
 
     if (refs.menuCamera) {
@@ -828,8 +833,8 @@ void UpdateLobbyCharactersAndCamera(const LobbyRuntimeRefs& refs, double now) {
     }
 
     // Slot 0 (local player) sits center-left right behind the fire; Slots 1, 2, 3 fill symmetrically!
-    static constexpr float kSlotR[kMaxPlayers] = {-0.52f,  0.52f, -1.45f,  1.45f};
-    static constexpr float kSlotF[kMaxPlayers] = {-0.15f, -0.15f,  0.35f,  0.35f};
+    static constexpr float kSlotR[kMaxPlayers] = {-0.58f,  0.58f, -1.62f,  1.62f};
+    static constexpr float kSlotF[kMaxPlayers] = {-0.18f, -0.18f,  0.42f,  0.42f};
 
     std::array<bool, kMaxPlayers> vis{};
     std::array<float, kMaxPlayers> sx{};
@@ -894,7 +899,7 @@ void UpdateLobbyCharactersAndCamera(const LobbyRuntimeRefs& refs, double now) {
 
         if (camObj) {
             Vec3 scr{};
-            float plateH = (active[i] && pose == CampfirePose::Sitting) ? 1.85f : 2.10f;
+            float plateH = (active[i] && pose == CampfirePose::Sitting) ? 2.15f : 2.42f;
             if (il2cpp::CameraWorldToScreenPoint(camObj, Vec3{slotPos.x, slotPos.y + plateH, slotPos.z}, scr)) {
                 vis[i] = true;
                 sx[i] = scr.x;
