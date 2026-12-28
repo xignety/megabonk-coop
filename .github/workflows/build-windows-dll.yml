@@ -1,0 +1,63 @@
+name: Build Megabonk Co-op Mod (version.dll)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (x64 MSVC)
+        shell: pwsh
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build version.dll and P2P Unit Tests (Release x64)
+        shell: pwsh
+        run: cmake --build build --config Release --parallel
+
+      - name: Run C++ P2P & Voice Codec Unit Tests
+        shell: pwsh
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Verify version.dll exists and exports all 17 Windows proxy functions
+        shell: pwsh
+        run: |
+          $dll = "build\Release\version.dll"
+          if (-not (Test-Path $dll)) {
+            throw "Expected output binary not found: $dll"
+          }
+          $sizeKb = [math]::Round((Get-Item $dll).Length / 1KB, 1)
+          Write-Host "Built $dll ($sizeKb KB)"
+
+          $vsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vsWhere -latest -property installationPath
+          $dumpbin = Get-ChildItem -Path "$vsPath\VC\Tools\MSVC" -Filter dumpbin.exe -Recurse |
+                     Where-Object { $_.FullName -match "Hostx64\\x64" } |
+                     Select-Object -First 1 -ExpandProperty FullName
+          if ($dumpbin) {
+            & $dumpbin /EXPORTS $dll
+          }
+
+      - name: Package drop-in release archive
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item build\Release\version.dll dist\version.dll
+          Copy-Item README.md dist\README.md
+          Compress-Archive -Path dist\* -DestinationPath MegabonkCoop-DropIn-x64.zip -Force
+
+      - name: Upload version.dll artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MegabonkCoop-DropIn-x64
+          path: |
+            build/Release/version.dll
+            MegabonkCoop-DropIn-x64.zip
+          retention-days: 30

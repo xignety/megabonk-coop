@@ -1,0 +1,9 @@
+build/
+dist/
+out/
+*.zip
+*.log
+*.ini
+.vs/
+__pycache__/
+*.pyc
