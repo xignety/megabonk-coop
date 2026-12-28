@@ -47,19 +47,19 @@ Players install the mod by dropping a single **`version.dll`** file directly int
 
 ---
 
-## Seamless Native Megabonk UI Integration (Zero Separate Menus)
+## Seamless Native Megabonk UI & 3D Campfire Lobby
 
-Every multiplayer feature is built directly into Megabonk's own Unity UI using cloned native Megabonk buttons, 3D character showcases, and Megabonk's existing maps:
+Every multiplayer feature is built directly into Megabonk's own Unity UI and 3D world:
 
-- **Main Menu:** Adds a native **`VOICE CHAT`** button cloned directly from Megabonk's own Main Menu buttons (matching the exact font, layout, hover animation, and SFX). Zero extra overlay windows on the Main Menu.
-- **Play → Character Selection Lobby (4 Standing 3D Characters Prior to Map Selection):**
-  - Inside Megabonk's **Play** flow (`CharacterMenu` + `CharacterDisplay`), adds native **`HOST CO-OP`** and **`JOIN LOBBY`** buttons.
-  - When hosting or joining a Peer-to-Peer lobby, **up to 4 standing 3D animated Megabonk character slots** appear side-by-side in the character showcase prior to selecting a map—updating live as friends join or switch characters!
-  - Displays the copyable **P2P Lobby Code (`MB-XXXXX-XXXXX-XXXXX`)** plus inline **Shared XP**, **Shared Items**, **Co-op Challenges**, and **Shared Seed** toggles right in the Play lobby before clicking Megabonk's **Confirm** → Map Selection.
+- **Main Menu:** Adds native cloned **`MULTIPLAYER`** and **`VOICE CHAT`** buttons directly into Megabonk's Main Menu button stack (exact same font, art, layout, hover animation, and SFX—zero separate floating menus).
+- **3D Megabonk-Styled Twilight Campfire Lobby (4 Standing Character Slots):**
+  - Clicking **`MULTIPLAYER`** on the Main Menu smoothly dims the menu lighting to twilight, frames the camera on a **3D campfire clearing** (stone ring, charred firewood logs, animated flickering flames & rising embers, warm dynamic firelight, and glowing blue twilight flora), and places **4 standing 3D Megabonk character slots** in a semicircle behind the fire!
+  - Pick any of Megabonk's 21 characters along the bottom strip—your 3D hero standing around the campfire switches live for everyone in the lobby!
+  - Host a 4-player P2P lobby with 1-click copyable **Lobby Code (`MB-XXXXX-XXXXX-XXXXX`)**, join by code / open LAN browser / Direct IP, toggle **Shared XP / Shared Items / Co-op Challenges / Shared Seed**, then click **`SELECT MAP & PLAY`** to jump straight into Megabonk's native Map Selection!
 - **Existing Minimap & Full Map Integration:**
   - Friends appear **directly inside Megabonk's existing Minimap** (via cloned `MinimapCamera.playerIcon` icons) with **native `MinimapCamera` edge arrows** pointing to off-screen teammates in their squad color.
   - Friends also appear on **Megabonk's existing Full Map** (`FullMap`), automatically **reveal fog-of-war** as they explore (`FullMap.QueueRevealFog`), and show clean distance & name tags directly on the map.
-- **Pause Menu (`Esc`):** Adds native **`VOICE CHAT`** and **`CO-OP LOBBY`** buttons cloned directly into Megabonk's Pause Menu button stack for mid-run mic controls, squad audio mixer, lobby invites, Shared XP/Items/Challenges toggles, and squad chat.
+- **Pause Menu (`Esc`):** Adds a single native **`VOICE CHAT`** button cloned directly into Megabonk's Pause Menu button stack (no multiplayer lobby button cluttering Pause).
 
 ---
 

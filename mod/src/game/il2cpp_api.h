@@ -149,12 +149,21 @@ Il2CppObject* CloneNativeMegabonkButton(Il2CppObject* templateGo,
                                         const char* labelText,
                                         Il2CppObject* parentTf = nullptr);
 
-// Transform & Camera helpers
+// Transform, Camera, Light & 3D Primitive helpers
 bool GetComponentWorldPosition(Il2CppObject* component, Vec3& outPos, float& outYawDeg);
 bool GetTransformWorldPosition(Il2CppObject* transform, Vec3& outPos, float& outYawDeg);
 void SetTransformWorldPosition(Il2CppObject* transform, const Vec3& pos, float yawDeg);
+void SetTransformWorldEuler(Il2CppObject* transform, const Vec3& eulerDeg);
+void SetTransformLocalScale(Il2CppObject* transform, const Vec3& scale);
+void TransformLookAt(Il2CppObject* transform, const Vec3& worldTarget);
 void SetObjectWorldPosition(Il2CppObject* gameObject, const Vec3& pos, float yawDeg);
 Il2CppObject* CreateRemoteMarkerObject(const char* name, const Vec3& pos);
+Il2CppObject* CreateColoredPrimitive(int32_t primitiveType, const char* name,
+                                     const Vec3& pos, const Vec3& eulerDeg, const Vec3& scale,
+                                     const UnityColor& color, bool emissive = false);
+Il2CppObject* AddPointLightToObject(Il2CppObject* gameObject, const UnityColor& color, float intensity);
+bool GetLightColorAndIntensity(Il2CppObject* lightComp, UnityColor& outColor, float& outIntensity);
+void SetLightColorAndIntensity(Il2CppObject* lightComp, const UnityColor& color, float intensity);
 bool CameraWorldToScreenPoint(Il2CppObject* camera, const Vec3& worldPos, Vec3& outScreen);
 bool CameraWorldToViewportPoint(Il2CppObject* camera, const Vec3& worldPos, Vec3& outViewport);
 

@@ -2,6 +2,7 @@
 #include "core/config.h"
 #include "core/coop_state.h"
 #include "core/logger.h"
+#include "game/campfire_lobby.h"
 #include "game/coop_challenges.h"
 #include "game/il2cpp_api.h"
 #include "game/megabonk_enums.h"
@@ -32,7 +33,6 @@ double NowSeconds() {
     return std::chrono::duration<double>(clock::now() - start).count();
 }
 
-// Safely converts either a GameObject* or a Component* into its GameObject*.
 Il2CppObject* AsGameObject(Il2CppObject* obj) {
     if (!obj) return nullptr;
     auto& api = il2cpp::GetApi();
@@ -48,11 +48,12 @@ Il2CppObject* AsGameObject(Il2CppObject* obj) {
 Il2CppClass* c_UnityButton      = nullptr;
 Il2CppClass* c_PlayerRenderer   = nullptr;
 Il2CppClass* c_MainMenu         = nullptr;
+Il2CppClass* c_MenuVisuals      = nullptr;
+Il2CppClass* c_CharacterDisplay = nullptr;
 
 // --- Resolved Megabonk fields ---
 Il2CppFieldInfo* f_MyPlayer_inventory          = nullptr;
 Il2CppFieldInfo* f_MyPlayer_character          = nullptr;
-Il2CppFieldInfo* f_MyPlayer_playerRenderer     = nullptr;
 Il2CppFieldInfo* f_MyPlayer_minimapCamScript   = nullptr;
 
 Il2CppFieldInfo* f_Inv_itemInventory           = nullptr;
@@ -78,41 +79,36 @@ Il2CppFieldInfo* f_FullMap_mapsOpen            = nullptr;
 Il2CppFieldInfo* f_MainMenu_btnQuests          = nullptr;
 Il2CppFieldInfo* f_MainMenu_btnShop            = nullptr;
 Il2CppFieldInfo* f_MainMenu_btnPlay            = nullptr;
+Il2CppFieldInfo* f_MainMenu_tabMenu            = nullptr;
 Il2CppFieldInfo* f_MainMenu_menuCamera         = nullptr;
 
 Il2CppFieldInfo* f_MenuCamera_camera           = nullptr;
-
+Il2CppFieldInfo* f_MenuVisuals_sunLight        = nullptr;
 Il2CppFieldInfo* f_PauseUi_main                = nullptr;
-
-Il2CppFieldInfo* f_CharMenu_b_hats             = nullptr;
-Il2CppFieldInfo* f_CharMenu_b_back             = nullptr;
-Il2CppFieldInfo* f_CharMenu_b_confirm          = nullptr;
-Il2CppFieldInfo* f_CharMenu_selectedCharacter  = nullptr;
-
 Il2CppFieldInfo* f_CharDisplay_playerRenderer  = nullptr;
-Il2CppFieldInfo* f_CharData_eCharacter         = nullptr;
-Il2CppFieldInfo* f_MyBtnChar_characterData     = nullptr;
-
 Il2CppFieldInfo* f_DataManager_Instance        = nullptr;
 
 // --- Resolved Methods ---
-const MethodInfo* m_Inv_AddXp                  = nullptr;
-bool g_addXpIsFloat                            = false;
-const MethodInfo* m_ItemInv_AddItem1           = nullptr;
-const MethodInfo* m_ItemInv_AddItem2           = nullptr;
-const MethodInfo* m_MinimapCam_AddArrow        = nullptr;
-const MethodInfo* m_MinimapCam_RemoveArrow     = nullptr;
-const MethodInfo* m_FullMap_QueueRevealFog     = nullptr;
-const MethodInfo* m_DataMgr_GetCharacterData   = nullptr;
-const MethodInfo* m_PlayerRenderer_SetChar     = nullptr;
+const MethodInfo* m_Inv_AddXp                    = nullptr;
+bool g_addXpIsFloat                              = false;
+const MethodInfo* m_ItemInv_AddItem1             = nullptr;
+const MethodInfo* m_ItemInv_AddItem2             = nullptr;
+const MethodInfo* m_MinimapCam_AddArrow          = nullptr;
+const MethodInfo* m_MinimapCam_RemoveArrow       = nullptr;
+const MethodInfo* m_FullMap_QueueRevealFog       = nullptr;
+const MethodInfo* m_DataMgr_GetCharacterData     = nullptr;
+const MethodInfo* m_PlayerRenderer_SetChar       = nullptr;
+const MethodInfo* m_MainMenu_GoToMapSelection    = nullptr;
+const MethodInfo* m_MainMenu_GoToMenu            = nullptr;
+const MethodInfo* m_CharDisplay_OnCharSelData    = nullptr;
 
 // --- Original trampolines ---
-using FnVoidSelf          = void (*)(Il2CppObject*, const MethodInfo*);
-using FnVoidSelfObj       = void (*)(Il2CppObject*, Il2CppObject*, const MethodInfo*);
-using FnAddXpInt          = void (*)(Il2CppObject*, int32_t, const MethodInfo*);
-using FnAddXpFloat        = void (*)(Il2CppObject*, float, const MethodInfo*);
-using FnAddItem1          = void (*)(Il2CppObject*, int32_t, const MethodInfo*);
-using FnAddItem2          = void (*)(Il2CppObject*, int32_t, int32_t, const MethodInfo*);
+using FnVoidSelf    = void (*)(Il2CppObject*, const MethodInfo*);
+using FnVoidSelfObj = void (*)(Il2CppObject*, Il2CppObject*, const MethodInfo*);
+using FnAddXpInt    = void (*)(Il2CppObject*, int32_t, const MethodInfo*);
+using FnAddXpFloat  = void (*)(Il2CppObject*, float, const MethodInfo*);
+using FnAddItem1    = void (*)(Il2CppObject*, int32_t, const MethodInfo*);
+using FnAddItem2    = void (*)(Il2CppObject*, int32_t, int32_t, const MethodInfo*);
 
 FnVoidSelf    orig_MyPlayer_Update        = nullptr;
 FnVoidSelf    orig_MyPlayer_OnDestroy     = nullptr;
@@ -136,18 +132,10 @@ FnVoidSelf    orig_PauseUi_Pause          = nullptr;
 FnVoidSelf    orig_PauseUi_Resume         = nullptr;
 FnVoidSelf    orig_PauseUi_GoToMap        = nullptr;
 FnVoidSelf    orig_PauseUi_OnDisable      = nullptr;
-
-FnVoidSelf    orig_CharMenu_OnEnable      = nullptr;
-FnVoidSelf    orig_CharMenu_OnDisable     = nullptr;
-FnVoidSelf    orig_CharMenu_Update        = nullptr;
-FnVoidSelfObj orig_CharMenu_OnSelectChar  = nullptr;
-
 FnVoidSelf    orig_CharDisplay_Start      = nullptr;
 FnVoidSelf    orig_CharDisplay_OnDestroy  = nullptr;
-
 FnVoidSelf    orig_FullMap_Update         = nullptr;
 FnVoidSelf    orig_FullMap_OnDestroy      = nullptr;
-
 FnVoidSelf    orig_Button_Press           = nullptr;
 
 // Anti-recursion guards (Unity main thread only)
@@ -156,196 +144,55 @@ thread_local bool g_applyingRemoteItem = false;
 thread_local int  g_itemHookDepth      = 0;
 thread_local int  g_enemyDiedDepth     = 0;
 
-// --- In-Run 3D Friend Avatars & Native Minimap Icons (managed on Unity main thread) ---
+// In-run friend avatars & native minimap icons
 std::array<Il2CppObject*, kMaxPlayers> g_remoteWorldAvatars{};
-std::array<int32_t, kMaxPlayers>       g_remoteWorldCharIds{-1, -1, -1, -1};
 std::array<Il2CppObject*, kMaxPlayers> g_remoteMinimapIcons{};
 std::array<Il2CppObject*, kMaxPlayers> g_remoteArrowTransforms{};
 Il2CppObject* g_cachedMinimapCam       = nullptr;
 float g_minimapIconBaseY               = 5.0f;
 
-// --- Native Cloned UI Button Tracking (per-scene instance, reset cleanly on scene transitions) ---
+// Native scene pointers
+Il2CppObject* g_mainMenuInst           = nullptr;
 Il2CppObject* g_injectedMainMenuInst   = nullptr;
 Il2CppObject* g_cachedMenuCameraObj    = nullptr;
 Il2CppObject* g_injectedPauseUiInst    = nullptr;
-Il2CppObject* g_injectedCharMenuInst   = nullptr;
-
-// --- 4-Slot 3D Character Lobby Stage (prior to Map Selection) ---
 Il2CppObject* g_charDisplayInst        = nullptr;
-Il2CppObject* g_baseLobbyRenderer      = nullptr;
-Vec3          g_baseLobbyPos{};
-float         g_baseLobbyYaw           = 180.0f;
-bool          g_baseLobbyPosCaptured   = false;
-std::array<Il2CppObject*, kMaxPlayers> g_lobbyCloneGo{};
-std::array<int32_t, kMaxPlayers>       g_lobbyCloneCharIds{-1, -1, -1, -1};
+Il2CppObject* g_baseDisplayRenderer    = nullptr;
 
 double g_lastUpdateTick   = 0.0;
 double g_lastStateSend    = 0.0;
-double g_lastLobbySend    = 0.0;
 double g_lastFogReveal    = 0.0;
 
 il2cpp::UnityColor SlotColor(uint8_t slot) {
     static constexpr il2cpp::UnityColor kColors[kMaxPlayers] = {
-        {0.25f, 0.85f, 1.00f, 1.0f}, // Slot 0 (Cyan)
-        {0.35f, 1.00f, 0.45f, 1.0f}, // Slot 1 (Emerald)
-        {1.00f, 0.78f, 0.20f, 1.0f}, // Slot 2 (Gold)
-        {1.00f, 0.40f, 0.85f, 1.0f}  // Slot 3 (Magenta)
+        {0.25f, 0.85f, 1.00f, 1.0f},
+        {0.35f, 1.00f, 0.45f, 1.0f},
+        {1.00f, 0.78f, 0.20f, 1.0f},
+        {1.00f, 0.40f, 0.85f, 1.0f}
     };
     return kColors[slot % kMaxPlayers];
 }
 
-// Helper: invokes DataManager.Instance.GetCharacterData(eCharacter) -> CharacterData*
-Il2CppObject* GetCharacterDataObj(int32_t eCharacter) {
-    if (!f_DataManager_Instance || !m_DataMgr_GetCharacterData || !m_DataMgr_GetCharacterData->methodPointer) {
-        return nullptr;
-    }
-    void* dmPtr = nullptr;
-    if (!il2cpp::ReadStaticPtrField(f_DataManager_Instance, &dmPtr) || !dmPtr) {
-        return nullptr;
-    }
-    using FnGetCharData = Il2CppObject* (*)(Il2CppObject*, int32_t, const MethodInfo*);
-    auto fn = reinterpret_cast<FnGetCharData>(m_DataMgr_GetCharacterData->methodPointer);
-    return fn(static_cast<Il2CppObject*>(dmPtr), eCharacter, m_DataMgr_GetCharacterData);
-}
-
-// Helper: updates a PlayerRenderer component to display the requested ECharacter model
-void ApplyCharacterToRenderer(Il2CppObject* rendererComp, int32_t eCharacter) {
-    if (!rendererComp || !m_PlayerRenderer_SetChar || !m_PlayerRenderer_SetChar->methodPointer) return;
-    Il2CppObject* charData = GetCharacterDataObj(eCharacter);
-    if (!charData) return;
-
-    using FnSetChar = void (*)(Il2CppObject*, Il2CppObject*, Il2CppObject*, Vec3, const MethodInfo*);
-    auto fn = reinterpret_cast<FnSetChar>(m_PlayerRenderer_SetChar->methodPointer);
-    fn(rendererComp, charData, nullptr, Vec3{0.0f, 0.0f, 1.0f}, m_PlayerRenderer_SetChar);
-}
-
-// =========================================================================
-// 4-SLOT 3D CHARACTER LOBBY STAGE MANAGER (Play -> Character Selection)
-// =========================================================================
-
-void CleanupLobbyClonesOnMainThread() {
-    for (uint8_t i = 0; i < kMaxPlayers; ++i) {
-        if (g_lobbyCloneGo[i]) {
-            il2cpp::DestroyUnityObject(g_lobbyCloneGo[i]);
-            g_lobbyCloneGo[i] = nullptr;
-        }
-        g_lobbyCloneCharIds[i] = -1;
-    }
-    if (g_baseLobbyRenderer && g_baseLobbyPosCaptured) {
-        Il2CppObject* baseTf = il2cpp::GetComponentTransform(g_baseLobbyRenderer);
-        if (baseTf) {
-            il2cpp::SetTransformWorldPosition(baseTf, g_baseLobbyPos, g_baseLobbyYaw);
-        }
-    }
-    auto& st = CoopState::Get();
-    std::lock_guard<std::mutex> lock(st.mutex);
-    for (uint8_t i = 0; i < kMaxPlayers; ++i) {
-        st.lobbySlotVisible[i] = false;
-    }
-}
-
-void UpdateLobby3DStageOnMainThread() {
-    if (!g_baseLobbyRenderer) return;
-    Il2CppObject* baseTf = il2cpp::GetComponentTransform(g_baseLobbyRenderer);
-    if (!baseTf) return;
-
-    if (!g_baseLobbyPosCaptured) {
-        il2cpp::GetTransformWorldPosition(baseTf, g_baseLobbyPos, g_baseLobbyYaw);
-        g_baseLobbyPosCaptured = true;
-    }
-
-    SessionMode mode = SessionMode::Offline;
-    uint8_t localSlot = 0;
-    std::array<bool, kMaxPlayers> active{};
-    std::array<int32_t, kMaxPlayers> charIds{};
-    {
-        auto& st = CoopState::Get();
-        std::lock_guard<std::mutex> lock(st.mutex);
-        mode = st.mode;
-        localSlot = st.localSlot;
-        for (uint8_t i = 0; i < kMaxPlayers; ++i) {
-            active[i] = st.players[i].active;
-            charIds[i] = st.players[i].characterId;
-        }
-    }
-
-    if (mode == SessionMode::Offline) {
-        CleanupLobbyClonesOnMainThread();
-        return;
-    }
-
-    // 4-slot curved stage lineup centered around Megabonk's character showcase pedestal
-    static constexpr float kOffsetX[kMaxPlayers] = {-2.25f, -0.75f, 0.75f, 2.25f};
-    static constexpr float kOffsetZ[kMaxPlayers] = {0.22f, 0.0f, 0.0f, 0.22f};
-
-    // Resolve MenuCamera.camera for projecting overhead 3D nameplates
-    Il2CppObject* camObj = nullptr;
-    if (g_cachedMenuCameraObj && f_MenuCamera_camera) {
-        void* p = nullptr;
-        if (il2cpp::ReadPtrField(g_cachedMenuCameraObj, f_MenuCamera_camera, &p)) {
-            camObj = static_cast<Il2CppObject*>(p);
-        }
-    }
-
-    std::array<bool, kMaxPlayers> vis{};
-    std::array<float, kMaxPlayers> sx{};
-    std::array<float, kMaxPlayers> sy{};
-
-    Il2CppObject* baseGo = AsGameObject(g_baseLobbyRenderer);
-
-    for (uint8_t i = 0; i < kMaxPlayers; ++i) {
-        Vec3 slotPos{
-            g_baseLobbyPos.x + kOffsetX[i],
-            g_baseLobbyPos.y,
-            g_baseLobbyPos.z + kOffsetZ[i]
-        };
-
-        if (i == localSlot) {
-            il2cpp::SetTransformWorldPosition(baseTf, slotPos, g_baseLobbyYaw);
-            if (g_lobbyCloneGo[i]) {
-                il2cpp::SetGameObjectActive(g_lobbyCloneGo[i], false);
-            }
-        } else if (active[i]) {
-            if (!g_lobbyCloneGo[i] && baseGo) {
-                g_lobbyCloneGo[i] = il2cpp::CloneUnityObject(baseGo);
-                if (g_lobbyCloneGo[i]) {
-                    char nm[48];
-                    std::snprintf(nm, sizeof(nm), "MBCoop_LobbySlot_%u", i);
-                    il2cpp::SetObjectName(g_lobbyCloneGo[i], nm);
-                    g_lobbyCloneCharIds[i] = -1;
-                }
-            }
-            if (g_lobbyCloneGo[i]) {
-                il2cpp::SetGameObjectActive(g_lobbyCloneGo[i], true);
-                il2cpp::SetObjectWorldPosition(g_lobbyCloneGo[i], slotPos, g_baseLobbyYaw);
-                if (g_lobbyCloneCharIds[i] != charIds[i] && c_PlayerRenderer) {
-                    Il2CppObject* pr = il2cpp::GetComponentInChildrenByClass(g_lobbyCloneGo[i], c_PlayerRenderer, true);
-                    if (pr) {
-                        ApplyCharacterToRenderer(pr, charIds[i]);
-                        g_lobbyCloneCharIds[i] = charIds[i];
-                    }
-                }
-            }
-        } else if (g_lobbyCloneGo[i]) {
-            il2cpp::SetGameObjectActive(g_lobbyCloneGo[i], false);
-        }
-
-        // Project overhead plate position into screen coordinates (ImGui top-left Y = screenH - unityY)
-        if (camObj) {
-            Vec3 screenPt{};
-            if (il2cpp::CameraWorldToScreenPoint(camObj, Vec3{slotPos.x, slotPos.y + 2.35f, slotPos.z}, screenPt)) {
-                vis[i] = true;
-                sx[i] = screenPt.x;
-                sy[i] = screenPt.y; // Converted to top-left origin in ImGui renderer using DisplaySize.y
-            }
-        }
-    }
-
-    auto& st = CoopState::Get();
-    std::lock_guard<std::mutex> lock(st.mutex);
-    st.lobbySlotVisible = vis;
-    st.lobbySlotScreenX = sx;
-    st.lobbySlotScreenY = sy;
+lobby3d::LobbyRuntimeRefs BuildLobbyRefs() {
+    lobby3d::LobbyRuntimeRefs r;
+    r.mainMenu = g_mainMenuInst;
+    r.menuCamera = g_cachedMenuCameraObj;
+    r.charDisplay = g_charDisplayInst;
+    r.basePlayerRenderer = g_baseDisplayRenderer;
+    r.cMenuVisuals = c_MenuVisuals;
+    r.cPlayerRenderer = c_PlayerRenderer;
+    r.cCharacterDisplay = c_CharacterDisplay;
+    r.fMainMenuTabMenu = f_MainMenu_tabMenu;
+    r.fMenuCameraCamera = f_MenuCamera_camera;
+    r.fMenuVisualsSunLight = f_MenuVisuals_sunLight;
+    r.fCharDisplayPlayerRenderer = f_CharDisplay_playerRenderer;
+    r.fDataManagerInstance = f_DataManager_Instance;
+    r.mMainMenuGoToMapSelection = m_MainMenu_GoToMapSelection;
+    r.mMainMenuGoToMenu = m_MainMenu_GoToMenu;
+    r.mDataMgrGetCharacterData = m_DataMgr_GetCharacterData;
+    r.mPlayerRendererSetChar = m_PlayerRenderer_SetChar;
+    r.mCharDisplayOnCharSelectedData = m_CharDisplay_OnCharSelData;
+    return r;
 }
 
 // =========================================================================
@@ -370,7 +217,6 @@ void CleanupInRunFriendObjectsOnMainThread() {
             il2cpp::DestroyUnityObject(g_remoteWorldAvatars[i]);
             g_remoteWorldAvatars[i] = nullptr;
         }
-        g_remoteWorldCharIds[i] = -1;
     }
     g_cachedMinimapCam = nullptr;
 }
@@ -383,8 +229,6 @@ void SyncInRunFriendsAndNativeMinimap(Il2CppObject* myPlayer) {
     auto* minimapCam = static_cast<Il2CppObject*>(minimapObj);
     g_cachedMinimapCam = minimapCam;
 
-    // Fetch Megabonk's native playerIcon prefab on MinimapCamera so friends appear identically
-    // on both the existing Minimap and FullMap!
     Il2CppObject* nativePlayerIconGo = nullptr;
     if (minimapCam && f_MinimapCam_playerIcon) {
         void* iconPtr = nullptr;
@@ -400,7 +244,6 @@ void SyncInRunFriendsAndNativeMinimap(Il2CppObject* myPlayer) {
         }
     }
 
-    // Track boss spawner position if available
     if (minimapCam && f_MinimapCam_bossSpawner) {
         void* bossObj = nullptr;
         if (il2cpp::ReadPtrField(minimapCam, f_MinimapCam_bossSpawner, &bossObj) && bossObj) {
@@ -418,7 +261,6 @@ void SyncInRunFriendsAndNativeMinimap(Il2CppObject* myPlayer) {
     std::array<bool, kMaxPlayers> wantActive{};
     std::array<Vec3, kMaxPlayers> positions{};
     std::array<float, kMaxPlayers> yaws{};
-    std::array<int32_t, kMaxPlayers> charIds{};
     std::array<std::string, kMaxPlayers> names{};
     uint8_t localSlot = 0;
 
@@ -432,7 +274,6 @@ void SyncInRunFriendsAndNativeMinimap(Il2CppObject* myPlayer) {
                 wantActive[i] = true;
                 positions[i] = st.players[i].position;
                 yaws[i] = st.players[i].yawDegrees;
-                charIds[i] = st.players[i].characterId;
                 names[i] = st.players[i].name;
             }
         }
@@ -443,7 +284,6 @@ void SyncInRunFriendsAndNativeMinimap(Il2CppObject* myPlayer) {
 
     for (uint8_t i = 0; i < kMaxPlayers; ++i) {
         if (wantActive[i]) {
-            // 1. 3D World Teammate Avatar
             if (!g_remoteWorldAvatars[i]) {
                 std::string markerName = "MBCoop_Friend_" + names[i];
                 g_remoteWorldAvatars[i] = il2cpp::CreateRemoteMarkerObject(markerName.c_str(), positions[i]);
@@ -461,7 +301,7 @@ void SyncInRunFriendsAndNativeMinimap(Il2CppObject* myPlayer) {
                                                yaws[i]);
             }
 
-            // 2. Native Megabonk Minimap & FullMap Player Icon Clone (merged directly into existing map!)
+            // Native Megabonk Minimap & FullMap friend icon (merged directly into existing map)
             if (!g_remoteMinimapIcons[i] && nativePlayerIconGo) {
                 g_remoteMinimapIcons[i] = il2cpp::CloneUnityObject(nativePlayerIconGo);
                 if (g_remoteMinimapIcons[i]) {
@@ -545,20 +385,14 @@ void Hook_Button_Press(Il2CppObject* self, const MethodInfo* method) {
         std::string name = il2cpp::GetObjectName(go);
         if (name.rfind("MBCoop_", 0) == 0) {
             log::Info("Native Megabonk button clicked: %s", name.c_str());
-            if (name == "MBCoop_MainMenu_Voice" || name == "MBCoop_Pause_Voice") {
+            if (name == "MBCoop_MainMenu_Multiplayer") {
+                auto& st = CoopState::Get();
+                std::lock_guard<std::mutex> lock(st.mutex);
+                st.requestEnterCampfireLobby = true;
+            } else if (name == "MBCoop_MainMenu_Voice" || name == "MBCoop_Pause_Voice") {
                 ui::OpenModalTab(ui::CoopModalTab::Voice);
-            } else if (name == "MBCoop_Pause_Coop") {
-                ui::OpenModalTab(ui::CoopModalTab::Lobby);
-                net::NetManager::Get().RefreshP2PLobbyBrowser();
-            } else if (name == "MBCoop_Char_Host") {
-                const auto& cfg = ModConfig::Get();
-                net::NetManager::Get().HostP2PLobby(cfg.defaultLobbyName, cfg.hostPort, cfg.defaultLobbyPublic);
-            } else if (name == "MBCoop_Char_Join") {
-                ui::OpenModalTab(ui::CoopModalTab::JoinLobby);
-                net::NetManager::Get().RefreshP2PLobbyBrowser();
             }
-            // Do NOT invoke orig_Button_Press so the cloned button's original action never runs.
-            return;
+            return; // Suppress original cloned button's listener
         }
     }
     if (orig_Button_Press) {
@@ -567,11 +401,13 @@ void Hook_Button_Press(Il2CppObject* self, const MethodInfo* method) {
 }
 
 // =========================================================================
-// MAIN MENU, PAUSE MENU & PLAY/CHARACTER LOBBY NATIVE UI HOOKS
+// MAIN MENU & PAUSE MENU NATIVE BUTTON INJECTION + 3D CAMPFIRE LOBBY TICK
 // =========================================================================
 
 void TryInjectMainMenuButtons(Il2CppObject* mainMenuObj) {
-    if (!mainMenuObj || g_injectedMainMenuInst == mainMenuObj) return;
+    if (!mainMenuObj) return;
+    g_mainMenuInst = mainMenuObj;
+    if (g_injectedMainMenuInst == mainMenuObj) return;
     g_injectedMainMenuInst = mainMenuObj;
 
     void* camPtr = nullptr;
@@ -579,6 +415,7 @@ void TryInjectMainMenuButtons(Il2CppObject* mainMenuObj) {
         g_cachedMenuCameraObj = static_cast<Il2CppObject*>(camPtr);
     }
 
+    // Clone Megabonk's own Main Menu buttons to add MULTIPLAYER and VOICE CHAT natively!
     void* btnPtr = nullptr;
     if (!il2cpp::ReadPtrField(mainMenuObj, f_MainMenu_btnQuests, &btnPtr) || !btnPtr) {
         if (!il2cpp::ReadPtrField(mainMenuObj, f_MainMenu_btnShop, &btnPtr) || !btnPtr) {
@@ -587,6 +424,7 @@ void TryInjectMainMenuButtons(Il2CppObject* mainMenuObj) {
     }
     Il2CppObject* templateGo = AsGameObject(static_cast<Il2CppObject*>(btnPtr));
     if (templateGo) {
+        il2cpp::CloneNativeMegabonkButton(templateGo, "MBCoop_MainMenu_Multiplayer", "MULTIPLAYER");
         il2cpp::CloneNativeMegabonkButton(templateGo, "MBCoop_MainMenu_Voice", "VOICE CHAT");
     }
 }
@@ -598,13 +436,12 @@ void Hook_MenuCamera_Update(Il2CppObject* self, const MethodInfo* method) {
     if (self) {
         g_cachedMenuCameraObj = self;
     }
-    // Handles the case where MainMenu::Start ran before our 15-frame hook install finished!
     if (!g_injectedMainMenuInst && c_MainMenu) {
         Il2CppObject* mm = il2cpp::FindObjectOfTypeByClass(c_MainMenu);
-        if (mm) {
-            TryInjectMainMenuButtons(mm);
-        }
+        if (mm) TryInjectMainMenuButtons(mm);
     }
+    // Runs AFTER MenuCamera's own Update so our 3D Campfire Lobby camera framing holds cleanly!
+    lobby3d::TickCampfireLobbyOnMainThread(BuildLobbyRefs());
 }
 
 void Hook_MainMenu_Start(Il2CppObject* self, const MethodInfo* method) {
@@ -617,7 +454,7 @@ void Hook_MainMenu_Start(Il2CppObject* self, const MethodInfo* method) {
         auto& st = CoopState::Get();
         std::lock_guard<std::mutex> lock(st.mutex);
         st.inMainMenu = true;
-        st.inCharacterLobby = false;
+        st.in3DCampfireLobby = false;
         st.isGamePaused = false;
         st.fullMapOpen = false;
     }
@@ -626,16 +463,17 @@ void Hook_MainMenu_Start(Il2CppObject* self, const MethodInfo* method) {
 }
 
 void Hook_MainMenu_OnDestroy(Il2CppObject* self, const MethodInfo* method) {
+    lobby3d::TeardownCampfireLobbyOnMainThread(BuildLobbyRefs(), false);
+    if (g_mainMenuInst == self) g_mainMenuInst = nullptr;
     if (g_injectedMainMenuInst == self) {
         g_injectedMainMenuInst = nullptr;
         g_cachedMenuCameraObj = nullptr;
     }
-    CleanupLobbyClonesOnMainThread();
     {
         auto& st = CoopState::Get();
         std::lock_guard<std::mutex> lock(st.mutex);
         st.inMainMenu = false;
-        st.inCharacterLobby = false;
+        st.in3DCampfireLobby = false;
     }
     if (orig_MainMenu_OnDestroy) {
         orig_MainMenu_OnDestroy(self, method);
@@ -648,7 +486,6 @@ Il2CppObject* FindFirstNativeButtonChild(Il2CppObject* containerObj) {
     Il2CppObject* tf = il2cpp::GetGameObjectTransform(go);
     if (!tf) return nullptr;
 
-    // First look at direct children, then one level deeper (typical VerticalLayoutGroup container)
     int32_t count = il2cpp::GetTransformChildCount(tf);
     for (int32_t i = 0; i < count; ++i) {
         Il2CppObject* childTf = il2cpp::GetTransformChild(tf, i);
@@ -662,37 +499,31 @@ Il2CppObject* FindFirstNativeButtonChild(Il2CppObject* containerObj) {
     return nullptr;
 }
 
-void TryInjectPauseButtons(Il2CppObject* pauseUiObj) {
+void TryInjectPauseVoiceButton(Il2CppObject* pauseUiObj) {
     if (!pauseUiObj || g_injectedPauseUiInst == pauseUiObj || !f_PauseUi_main) return;
     void* mainPtr = nullptr;
     if (il2cpp::ReadPtrField(pauseUiObj, f_PauseUi_main, &mainPtr) && mainPtr) {
         Il2CppObject* templateBtn = FindFirstNativeButtonChild(static_cast<Il2CppObject*>(mainPtr));
         if (templateBtn) {
             g_injectedPauseUiInst = pauseUiObj;
+            // Only VOICE CHAT in Pause Menu (Multiplayer lives on the Main Menu!)
             il2cpp::CloneNativeMegabonkButton(templateBtn, "MBCoop_Pause_Voice", "VOICE CHAT");
-            il2cpp::CloneNativeMegabonkButton(templateBtn, "MBCoop_Pause_Coop", "CO-OP LOBBY");
         }
     }
 }
 
 void Hook_PauseUi_OnEnable(Il2CppObject* self, const MethodInfo* method) {
-    if (orig_PauseUi_OnEnable) {
-        orig_PauseUi_OnEnable(self, method);
-    }
-    TryInjectPauseButtons(self);
+    if (orig_PauseUi_OnEnable) orig_PauseUi_OnEnable(self, method);
+    TryInjectPauseVoiceButton(self);
 }
 
 void Hook_PauseUi_Update(Il2CppObject* self, const MethodInfo* method) {
-    if (orig_PauseUi_Update) {
-        orig_PauseUi_Update(self, method);
-    }
-    TryInjectPauseButtons(self);
+    if (orig_PauseUi_Update) orig_PauseUi_Update(self, method);
+    TryInjectPauseVoiceButton(self);
 }
 
 void Hook_PauseUi_Pause(Il2CppObject* self, const MethodInfo* method) {
-    if (orig_PauseUi_Pause) {
-        orig_PauseUi_Pause(self, method);
-    }
+    if (orig_PauseUi_Pause) orig_PauseUi_Pause(self, method);
     auto& st = CoopState::Get();
     std::lock_guard<std::mutex> lock(st.mutex);
     st.isGamePaused = true;
@@ -707,15 +538,11 @@ void Hook_PauseUi_Resume(Il2CppObject* self, const MethodInfo* method) {
         st.isGamePaused = false;
         st.pauseMapActive = false;
     }
-    if (orig_PauseUi_Resume) {
-        orig_PauseUi_Resume(self, method);
-    }
+    if (orig_PauseUi_Resume) orig_PauseUi_Resume(self, method);
 }
 
 void Hook_PauseUi_GoToMap(Il2CppObject* self, const MethodInfo* method) {
-    if (orig_PauseUi_GoToMap) {
-        orig_PauseUi_GoToMap(self, method);
-    }
+    if (orig_PauseUi_GoToMap) orig_PauseUi_GoToMap(self, method);
     auto& st = CoopState::Get();
     std::lock_guard<std::mutex> lock(st.mutex);
     st.isGamePaused = true;
@@ -730,109 +557,25 @@ void Hook_PauseUi_OnDisable(Il2CppObject* self, const MethodInfo* method) {
         st.isGamePaused = false;
         st.pauseMapActive = false;
     }
-    if (orig_PauseUi_OnDisable) {
-        orig_PauseUi_OnDisable(self, method);
-    }
+    if (orig_PauseUi_OnDisable) orig_PauseUi_OnDisable(self, method);
 }
 
 void Hook_CharDisplay_Start(Il2CppObject* self, const MethodInfo* method) {
-    if (orig_CharDisplay_Start) {
-        orig_CharDisplay_Start(self, method);
-    }
+    if (orig_CharDisplay_Start) orig_CharDisplay_Start(self, method);
     if (!self) return;
     g_charDisplayInst = self;
     void* prPtr = nullptr;
     if (f_CharDisplay_playerRenderer && il2cpp::ReadPtrField(self, f_CharDisplay_playerRenderer, &prPtr) && prPtr) {
-        g_baseLobbyRenderer = static_cast<Il2CppObject*>(prPtr);
-        g_baseLobbyPosCaptured = false;
+        g_baseDisplayRenderer = static_cast<Il2CppObject*>(prPtr);
     }
 }
 
 void Hook_CharDisplay_OnDestroy(Il2CppObject* self, const MethodInfo* method) {
     if (g_charDisplayInst == self) {
-        CleanupLobbyClonesOnMainThread();
         g_charDisplayInst = nullptr;
-        g_baseLobbyRenderer = nullptr;
-        g_baseLobbyPosCaptured = false;
+        g_baseDisplayRenderer = nullptr;
     }
-    if (orig_CharDisplay_OnDestroy) {
-        orig_CharDisplay_OnDestroy(self, method);
-    }
-}
-
-void TryInjectCharMenuButtons(Il2CppObject* charMenuObj) {
-    if (!charMenuObj || g_injectedCharMenuInst == charMenuObj) return;
-    void* btnPtr = nullptr;
-    if (!il2cpp::ReadPtrField(charMenuObj, f_CharMenu_b_hats, &btnPtr) || !btnPtr) {
-        if (!il2cpp::ReadPtrField(charMenuObj, f_CharMenu_b_back, &btnPtr) || !btnPtr) {
-            il2cpp::ReadPtrField(charMenuObj, f_CharMenu_b_confirm, &btnPtr);
-        }
-    }
-    Il2CppObject* templateGo = AsGameObject(static_cast<Il2CppObject*>(btnPtr));
-    if (templateGo) {
-        g_injectedCharMenuInst = charMenuObj;
-        il2cpp::CloneNativeMegabonkButton(templateGo, "MBCoop_Char_Host", "HOST CO-OP");
-        il2cpp::CloneNativeMegabonkButton(templateGo, "MBCoop_Char_Join", "JOIN LOBBY");
-    }
-}
-
-void Hook_CharMenu_OnEnable(Il2CppObject* self, const MethodInfo* method) {
-    if (orig_CharMenu_OnEnable) {
-        orig_CharMenu_OnEnable(self, method);
-    }
-    if (!self) return;
-
-    {
-        auto& st = CoopState::Get();
-        std::lock_guard<std::mutex> lock(st.mutex);
-        st.inCharacterLobby = true;
-    }
-
-    TryInjectCharMenuButtons(self);
-}
-
-void Hook_CharMenu_OnDisable(Il2CppObject* self, const MethodInfo* method) {
-    CleanupLobbyClonesOnMainThread();
-    {
-        auto& st = CoopState::Get();
-        std::lock_guard<std::mutex> lock(st.mutex);
-        st.inCharacterLobby = false;
-    }
-    if (orig_CharMenu_OnDisable) {
-        orig_CharMenu_OnDisable(self, method);
-    }
-}
-
-void Hook_CharMenu_OnSelectChar(Il2CppObject* self, Il2CppObject* charBtn, const MethodInfo* method) {
-    if (orig_CharMenu_OnSelectChar) {
-        orig_CharMenu_OnSelectChar(self, charBtn, method);
-    }
-    if (!charBtn || !f_MyBtnChar_characterData || !f_CharData_eCharacter) return;
-
-    void* cdPtr = nullptr;
-    if (il2cpp::ReadPtrField(charBtn, f_MyBtnChar_characterData, &cdPtr) && cdPtr) {
-        int32_t eChar = il2cpp::ReadIntField(static_cast<Il2CppObject*>(cdPtr), f_CharData_eCharacter, 0);
-        auto& st = CoopState::Get();
-        std::lock_guard<std::mutex> lock(st.mutex);
-        st.players[st.localSlot].characterId = eChar;
-        st.players[st.localSlot].name = ModConfig::Get().playerName;
-    }
-}
-
-void Hook_CharMenu_Update(Il2CppObject* self, const MethodInfo* method) {
-    if (orig_CharMenu_Update) {
-        orig_CharMenu_Update(self, method);
-    }
-    TryInjectCharMenuButtons(self);
-
-    // Keep 4-slot 3D character showcase synced and broadcast selected character to lobby friends
-    UpdateLobby3DStageOnMainThread();
-
-    double now = NowSeconds();
-    if (now - g_lastLobbySend >= 0.20) {
-        g_lastLobbySend = now;
-        net::NetManager::Get().BroadcastLocalPlayerState();
-    }
+    if (orig_CharDisplay_OnDestroy) orig_CharDisplay_OnDestroy(self, method);
 }
 
 // =========================================================================
@@ -840,15 +583,11 @@ void Hook_CharMenu_Update(Il2CppObject* self, const MethodInfo* method) {
 // =========================================================================
 
 void Hook_FullMap_Update(Il2CppObject* self, const MethodInfo* method) {
-    if (orig_FullMap_Update) {
-        orig_FullMap_Update(self, method);
-    }
+    if (orig_FullMap_Update) orig_FullMap_Update(self, method);
     if (!self) return;
 
     bool mapOpen = il2cpp::ReadBoolField(self, f_FullMap_mapsOpen, false);
     double now = NowSeconds();
-
-    // Reveal fog-of-war on your existing Megabonk FullMap wherever friends walk!
     bool doFog = (now - g_lastFogReveal >= 0.50);
     if (doFog) g_lastFogReveal = now;
 
@@ -888,26 +627,20 @@ void Hook_FullMap_Update(Il2CppObject* self, const MethodInfo* method) {
         void* camPtr = nullptr;
         if (il2cpp::ReadPtrField(self, f_FullMap_mapCamera, &camPtr) && camPtr) {
             auto* camObj = static_cast<Il2CppObject*>(camPtr);
-            std::array<bool, kMaxPlayers> fVis{};
-            std::array<float, kMaxPlayers> fVx{}, fVy{};
-            std::array<bool, kMaxPlayers> pVis{};
-            std::array<float, kMaxPlayers> pVx{}, pVy{};
+            std::array<bool, kMaxPlayers> fVis{}, pVis{};
+            std::array<float, kMaxPlayers> fVx{}, fVy{}, pVx{}, pVy{};
 
             for (uint8_t i = 0; i < kMaxPlayers; ++i) {
                 if (active[i]) {
                     Vec3 vp{};
                     if (il2cpp::CameraWorldToViewportPoint(camObj, pos[i], vp)) {
-                        fVis[i] = true;
-                        fVx[i] = vp.x;
-                        fVy[i] = vp.y;
+                        fVis[i] = true; fVx[i] = vp.x; fVy[i] = vp.y;
                     }
                 }
                 if (hasPing[i]) {
                     Vec3 vp{};
                     if (il2cpp::CameraWorldToViewportPoint(camObj, pingPos[i], vp)) {
-                        pVis[i] = true;
-                        pVx[i] = vp.x;
-                        pVy[i] = vp.y;
+                        pVis[i] = true; pVx[i] = vp.x; pVy[i] = vp.y;
                     }
                 }
             }
@@ -930,9 +663,7 @@ void Hook_FullMap_OnDestroy(Il2CppObject* self, const MethodInfo* method) {
         std::lock_guard<std::mutex> lock(st.mutex);
         st.fullMapOpen = false;
     }
-    if (orig_FullMap_OnDestroy) {
-        orig_FullMap_OnDestroy(self, method);
-    }
+    if (orig_FullMap_OnDestroy) orig_FullMap_OnDestroy(self, method);
 }
 
 // =========================================================================
@@ -940,9 +671,7 @@ void Hook_FullMap_OnDestroy(Il2CppObject* self, const MethodInfo* method) {
 // =========================================================================
 
 void Hook_MyPlayer_Update(Il2CppObject* self, const MethodInfo* method) {
-    if (orig_MyPlayer_Update) {
-        orig_MyPlayer_Update(self, method);
-    }
+    if (orig_MyPlayer_Update) orig_MyPlayer_Update(self, method);
     if (!self) return;
 
     double now = NowSeconds();
@@ -1022,9 +751,7 @@ void Hook_MyPlayer_OnDestroy(Il2CppObject* self, const MethodInfo* method) {
         st.hasBossPosition = false;
         st.fullMapOpen = false;
     }
-    if (orig_MyPlayer_OnDestroy) {
-        orig_MyPlayer_OnDestroy(self, method);
-    }
+    if (orig_MyPlayer_OnDestroy) orig_MyPlayer_OnDestroy(self, method);
 }
 
 void Hook_MapGen_GenerateMap(Il2CppObject* self, const MethodInfo* method) {
@@ -1042,9 +769,7 @@ void Hook_MapGen_GenerateMap(Il2CppObject* self, const MethodInfo* method) {
             log::Info("Injected synchronized co-op mapSeed=%d into MapGenerationController", seed);
         }
     }
-    if (orig_MapGen_GenerateMap) {
-        orig_MapGen_GenerateMap(self, method);
-    }
+    if (orig_MapGen_GenerateMap) orig_MapGen_GenerateMap(self, method);
 }
 
 void BroadcastSharedXpIfEnabled(int32_t amount) {
@@ -1055,9 +780,7 @@ void BroadcastSharedXpIfEnabled(int32_t amount) {
         std::lock_guard<std::mutex> lock(st.mutex);
         shouldShare = (st.mode != SessionMode::Offline && st.settings.sharedXp);
     }
-    if (shouldShare) {
-        net::NetManager::Get().SendSharedXp(amount);
-    }
+    if (shouldShare) net::NetManager::Get().SendSharedXp(amount);
 }
 
 void Hook_Inv_AddXpInt(Il2CppObject* self, int32_t amount, const MethodInfo* method) {
@@ -1078,9 +801,7 @@ void BroadcastSharedItemIfEnabled(int32_t itemId, int32_t count) {
         std::lock_guard<std::mutex> lock(st.mutex);
         shouldShare = (st.mode != SessionMode::Offline && st.settings.sharedItems);
     }
-    if (shouldShare) {
-        net::NetManager::Get().SendSharedItem(itemId, count);
-    }
+    if (shouldShare) net::NetManager::Get().SendSharedItem(itemId, count);
 }
 
 void Hook_ItemInv_AddItem1(Il2CppObject* self, int32_t eItem, const MethodInfo* method) {
@@ -1105,9 +826,7 @@ void NotifyLocalEnemyKill() {
         st.players[st.localSlot].kills += 1;
         online = (st.mode != SessionMode::Offline);
     }
-    if (online) {
-        net::NetManager::Get().SendChallengeEvent(net::ChallengeEventKind::EnemyKilled);
-    }
+    if (online) net::NetManager::Get().SendChallengeEvent(net::ChallengeEventKind::EnemyKilled);
 }
 
 void Hook_Enemy_EnemyDied0(Il2CppObject* self, const MethodInfo* method) {
@@ -1136,7 +855,7 @@ void Hook_GameMgr_StartPlaying(Il2CppObject* self, const MethodInfo* method) {
         auto& st = CoopState::Get();
         std::lock_guard<std::mutex> lock(st.mutex);
         st.inMainMenu = false;
-        st.inCharacterLobby = false;
+        st.in3DCampfireLobby = false;
         st.isGamePaused = false;
         st.pauseMapActive = false;
         st.fullMapOpen = false;
@@ -1175,16 +894,12 @@ struct ScopedIl2CppThread {
     ScopedIl2CppThread() {
         auto& api = il2cpp::GetApi();
         if (api.initialized && api.domain_get && api.thread_attach) {
-            if (auto* dom = api.domain_get()) {
-                thread = api.thread_attach(dom);
-            }
+            if (auto* dom = api.domain_get()) thread = api.thread_attach(dom);
         }
     }
     ~ScopedIl2CppThread() {
         auto& api = il2cpp::GetApi();
-        if (thread && api.thread_detach) {
-            api.thread_detach(thread);
-        }
+        if (thread && api.thread_detach) api.thread_detach(thread);
     }
 };
 
@@ -1202,28 +917,25 @@ bool InstallGameHooks() {
     auto& api = il2cpp::GetApi();
     const char* asmName = "Assembly-CSharp.dll";
 
-    c_UnityButton    = il2cpp::FindClass("UnityEngine.UI.dll", "UnityEngine.UI", "Button");
-    c_PlayerRenderer = il2cpp::FindClass(asmName, "", "PlayerRenderer");
+    c_UnityButton      = il2cpp::FindClass("UnityEngine.UI.dll", "UnityEngine.UI", "Button");
+    c_PlayerRenderer   = il2cpp::FindClass(asmName, "", "PlayerRenderer");
+    c_MainMenu         = il2cpp::FindClass(asmName, "", "MainMenu");
+    c_MenuVisuals      = il2cpp::FindClass(asmName, "", "MenuVisuals");
+    c_CharacterDisplay = il2cpp::FindClass(asmName, "", "CharacterDisplay");
 
-    Il2CppClass* cMyPlayer    = il2cpp::FindClass(asmName, "Assets.Scripts.Actors.Player", "MyPlayer");
-    Il2CppClass* cPlayerInv   = il2cpp::FindClass(asmName, "", "PlayerInventory");
-    Il2CppClass* cItemInv     = il2cpp::FindClass(asmName, "Assets.Scripts.Inventory__Items__Pickups.Items", "ItemInventory");
-    Il2CppClass* cPlayerXp    = il2cpp::FindClass(asmName, "Inventory__Items__Pickups.Xp_and_Levels", "PlayerXp");
-    Il2CppClass* cPlayerHp    = il2cpp::FindClass(asmName, "Assets.Scripts.Inventory__Items__Pickups", "PlayerHealth");
-    Il2CppClass* cMapGen      = il2cpp::FindClass(asmName, "", "MapGenerationController");
-    Il2CppClass* cGameMgr     = il2cpp::FindClass(asmName, "", "GameManager");
-    Il2CppClass* cEnemy       = il2cpp::FindClass(asmName, "Assets.Scripts.Actors.Enemies", "Enemy");
-    Il2CppClass* cMinimapCam  = il2cpp::FindClass(asmName, "Assets.Scripts.Camera", "MinimapCamera");
-    Il2CppClass* cFullMap     = il2cpp::FindClass(asmName, "", "FullMap");
-    c_MainMenu                = il2cpp::FindClass(asmName, "", "MainMenu");
-    Il2CppClass* cMainMenu    = c_MainMenu;
-    Il2CppClass* cMenuCam     = il2cpp::FindClass(asmName, "", "MenuCamera");
-    Il2CppClass* cPauseUi     = il2cpp::FindClass(asmName, "", "PauseUi");
-    Il2CppClass* cCharMenu    = il2cpp::FindClass(asmName, "", "CharacterMenu");
-    Il2CppClass* cCharDisplay = il2cpp::FindClass(asmName, "", "CharacterDisplay");
-    Il2CppClass* cCharData    = il2cpp::FindClass(asmName, "", "CharacterData");
-    Il2CppClass* cMyBtnChar   = il2cpp::FindClass(asmName, "", "MyButtonCharacter");
-    Il2CppClass* cDataMgr     = il2cpp::FindClass(asmName, "", "DataManager");
+    Il2CppClass* cMyPlayer   = il2cpp::FindClass(asmName, "Assets.Scripts.Actors.Player", "MyPlayer");
+    Il2CppClass* cPlayerInv  = il2cpp::FindClass(asmName, "", "PlayerInventory");
+    Il2CppClass* cItemInv    = il2cpp::FindClass(asmName, "Assets.Scripts.Inventory__Items__Pickups.Items", "ItemInventory");
+    Il2CppClass* cPlayerXp   = il2cpp::FindClass(asmName, "Inventory__Items__Pickups.Xp_and_Levels", "PlayerXp");
+    Il2CppClass* cPlayerHp   = il2cpp::FindClass(asmName, "Assets.Scripts.Inventory__Items__Pickups", "PlayerHealth");
+    Il2CppClass* cMapGen     = il2cpp::FindClass(asmName, "", "MapGenerationController");
+    Il2CppClass* cGameMgr    = il2cpp::FindClass(asmName, "", "GameManager");
+    Il2CppClass* cEnemy      = il2cpp::FindClass(asmName, "Assets.Scripts.Actors.Enemies", "Enemy");
+    Il2CppClass* cMinimapCam = il2cpp::FindClass(asmName, "Assets.Scripts.Camera", "MinimapCamera");
+    Il2CppClass* cFullMap    = il2cpp::FindClass(asmName, "", "FullMap");
+    Il2CppClass* cMenuCam    = il2cpp::FindClass(asmName, "", "MenuCamera");
+    Il2CppClass* cPauseUi    = il2cpp::FindClass(asmName, "", "PauseUi");
+    Il2CppClass* cDataMgr    = il2cpp::FindClass(asmName, "", "DataManager");
 
     if (!cMyPlayer) {
         log::Warn("Assembly-CSharp classes not loaded yet; waiting...");
@@ -1233,7 +945,6 @@ bool InstallGameHooks() {
     // Resolve fields
     f_MyPlayer_inventory        = il2cpp::FindField(cMyPlayer, "inventory");
     f_MyPlayer_character        = il2cpp::FindField(cMyPlayer, "character");
-    f_MyPlayer_playerRenderer   = il2cpp::FindField(cMyPlayer, "playerRenderer");
     f_MyPlayer_minimapCamScript = il2cpp::FindField(cMyPlayer, "minimapCameraScript");
 
     if (cPlayerInv) {
@@ -1251,9 +962,7 @@ bool InstallGameHooks() {
         f_PlayerHealth_shield    = il2cpp::FindField(cPlayerHp, "shield");
         f_PlayerHealth_maxShield = il2cpp::FindField(cPlayerHp, "maxShield");
     }
-    if (cMapGen) {
-        f_MapGen_mapSeed = il2cpp::FindField(cMapGen, "mapSeed");
-    }
+    if (cMapGen) f_MapGen_mapSeed = il2cpp::FindField(cMapGen, "mapSeed");
     if (cMinimapCam) {
         f_MinimapCam_playerIcon  = il2cpp::FindField(cMinimapCam, "playerIcon");
         f_MinimapCam_bossSpawner = il2cpp::FindField(cMinimapCam, "bossSpawner");
@@ -1265,32 +974,21 @@ bool InstallGameHooks() {
         f_FullMap_mapsOpen       = il2cpp::FindField(cFullMap, "mapsOpen");
         m_FullMap_QueueRevealFog = il2cpp::FindMethod(cFullMap, "QueueRevealFog", 1);
     }
-    if (cMainMenu) {
-        f_MainMenu_btnQuests  = il2cpp::FindField(cMainMenu, "btnQuests");
-        f_MainMenu_btnShop    = il2cpp::FindField(cMainMenu, "btnShop");
-        f_MainMenu_btnPlay    = il2cpp::FindField(cMainMenu, "btnPlay");
-        f_MainMenu_menuCamera = il2cpp::FindField(cMainMenu, "menuCamera");
+    if (c_MainMenu) {
+        f_MainMenu_btnQuests        = il2cpp::FindField(c_MainMenu, "btnQuests");
+        f_MainMenu_btnShop          = il2cpp::FindField(c_MainMenu, "btnShop");
+        f_MainMenu_btnPlay          = il2cpp::FindField(c_MainMenu, "btnPlay");
+        f_MainMenu_tabMenu          = il2cpp::FindField(c_MainMenu, "tabMenu");
+        f_MainMenu_menuCamera       = il2cpp::FindField(c_MainMenu, "menuCamera");
+        m_MainMenu_GoToMapSelection = il2cpp::FindMethod(c_MainMenu, "GoToMapSelection", 0);
+        m_MainMenu_GoToMenu         = il2cpp::FindMethod(c_MainMenu, "GoToMenu", 0);
     }
-    if (cMenuCam) {
-        f_MenuCamera_camera = il2cpp::FindField(cMenuCam, "camera");
-    }
-    if (cPauseUi) {
-        f_PauseUi_main = il2cpp::FindField(cPauseUi, "main");
-    }
-    if (cCharMenu) {
-        f_CharMenu_b_hats            = il2cpp::FindField(cCharMenu, "b_hats");
-        f_CharMenu_b_back            = il2cpp::FindField(cCharMenu, "b_back");
-        f_CharMenu_b_confirm         = il2cpp::FindField(cCharMenu, "b_confirm");
-        f_CharMenu_selectedCharacter = il2cpp::FindField(cCharMenu, "selectedCharacter");
-    }
-    if (cCharDisplay) {
-        f_CharDisplay_playerRenderer = il2cpp::FindField(cCharDisplay, "playerRenderer");
-    }
-    if (cCharData) {
-        f_CharData_eCharacter = il2cpp::FindField(cCharData, "eCharacter");
-    }
-    if (cMyBtnChar) {
-        f_MyBtnChar_characterData = il2cpp::FindField(cMyBtnChar, "characterData");
+    if (cMenuCam) f_MenuCamera_camera = il2cpp::FindField(cMenuCam, "camera");
+    if (c_MenuVisuals) f_MenuVisuals_sunLight = il2cpp::FindField(c_MenuVisuals, "sunLight");
+    if (cPauseUi) f_PauseUi_main = il2cpp::FindField(cPauseUi, "main");
+    if (c_CharacterDisplay) {
+        f_CharDisplay_playerRenderer = il2cpp::FindField(c_CharacterDisplay, "playerRenderer");
+        m_CharDisplay_OnCharSelData  = il2cpp::FindMethod(c_CharacterDisplay, "OnCharacterSelected", 1);
     }
     if (cDataMgr) {
         f_DataManager_Instance     = il2cpp::FindField(cDataMgr, "Instance");
@@ -1302,14 +1000,12 @@ bool InstallGameHooks() {
 
     int installed = 0;
 
-    // 1. Native UI Button click interceptor
     if (c_UnityButton) {
         installed += HookMethod(il2cpp::FindNonGenericMethod(c_UnityButton, "Press", 0),
                                 reinterpret_cast<void*>(&Hook_Button_Press),
                                 orig_Button_Press, "UnityEngine.UI.Button::Press") ? 1 : 0;
     }
 
-    // 2. Gameplay hooks
     installed += HookMethod(il2cpp::FindMethod(cMyPlayer, "Update", 0),
                             reinterpret_cast<void*>(&Hook_MyPlayer_Update),
                             orig_MyPlayer_Update, "MyPlayer::Update") ? 1 : 0;
@@ -1367,12 +1063,11 @@ bool InstallGameHooks() {
                                 orig_PlayerHealth_Died, "PlayerHealth::PlayerDied") ? 1 : 0;
     }
 
-    // 3. Native Main Menu, Pause Menu, Character Lobby & FullMap integration hooks
-    if (cMainMenu) {
-        installed += HookMethod(il2cpp::FindMethod(cMainMenu, "Start", 0),
+    if (c_MainMenu) {
+        installed += HookMethod(il2cpp::FindMethod(c_MainMenu, "Start", 0),
                                 reinterpret_cast<void*>(&Hook_MainMenu_Start),
                                 orig_MainMenu_Start, "MainMenu::Start") ? 1 : 0;
-        installed += HookMethod(il2cpp::FindMethod(cMainMenu, "OnDestroy", 0),
+        installed += HookMethod(il2cpp::FindMethod(c_MainMenu, "OnDestroy", 0),
                                 reinterpret_cast<void*>(&Hook_MainMenu_OnDestroy),
                                 orig_MainMenu_OnDestroy, "MainMenu::OnDestroy") ? 1 : 0;
     }
@@ -1401,25 +1096,11 @@ bool InstallGameHooks() {
                                 reinterpret_cast<void*>(&Hook_PauseUi_OnDisable),
                                 orig_PauseUi_OnDisable, "PauseUi::OnDisable") ? 1 : 0;
     }
-    if (cCharMenu) {
-        installed += HookMethod(il2cpp::FindMethod(cCharMenu, "OnEnable", 0),
-                                reinterpret_cast<void*>(&Hook_CharMenu_OnEnable),
-                                orig_CharMenu_OnEnable, "CharacterMenu::OnEnable") ? 1 : 0;
-        installed += HookMethod(il2cpp::FindMethod(cCharMenu, "OnDisable", 0),
-                                reinterpret_cast<void*>(&Hook_CharMenu_OnDisable),
-                                orig_CharMenu_OnDisable, "CharacterMenu::OnDisable") ? 1 : 0;
-        installed += HookMethod(il2cpp::FindMethod(cCharMenu, "Update", 0),
-                                reinterpret_cast<void*>(&Hook_CharMenu_Update),
-                                orig_CharMenu_Update, "CharacterMenu::Update") ? 1 : 0;
-        installed += HookMethod(il2cpp::FindMethod(cCharMenu, "OnSelectCharacter", 1),
-                                reinterpret_cast<void*>(&Hook_CharMenu_OnSelectChar),
-                                orig_CharMenu_OnSelectChar, "CharacterMenu::OnSelectCharacter") ? 1 : 0;
-    }
-    if (cCharDisplay) {
-        installed += HookMethod(il2cpp::FindMethod(cCharDisplay, "Start", 0),
+    if (c_CharacterDisplay) {
+        installed += HookMethod(il2cpp::FindMethod(c_CharacterDisplay, "Start", 0),
                                 reinterpret_cast<void*>(&Hook_CharDisplay_Start),
                                 orig_CharDisplay_Start, "CharacterDisplay::Start") ? 1 : 0;
-        installed += HookMethod(il2cpp::FindMethod(cCharDisplay, "OnDestroy", 0),
+        installed += HookMethod(il2cpp::FindMethod(c_CharacterDisplay, "OnDestroy", 0),
                                 reinterpret_cast<void*>(&Hook_CharDisplay_OnDestroy),
                                 orig_CharDisplay_OnDestroy, "CharacterDisplay::OnDestroy") ? 1 : 0;
     }
@@ -1438,7 +1119,7 @@ bool InstallGameHooks() {
         st.il2cppReady = true;
         st.hooksInstalled = (installed > 0);
         char buf[128];
-        std::snprintf(buf, sizeof(buf), "Native Megabonk Integration Active (%d hooks)", installed);
+        std::snprintf(buf, sizeof(buf), "Native Megabonk 3D Campfire Co-op Ready (%d hooks)", installed);
         st.hookSummary = buf;
     }
 

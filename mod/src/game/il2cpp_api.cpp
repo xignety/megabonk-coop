@@ -16,12 +16,14 @@ const MethodInfo* g_gameObjectSetActive = nullptr;
 const MethodInfo* g_gameObjectCreatePrimitive = nullptr;
 const MethodInfo* g_gameObjectGetComponentByName = nullptr;
 const MethodInfo* g_gameObjectGetComponentInChildrenTypeBool = nullptr;
+const MethodInfo* g_gameObjectAddComponentType = nullptr;
 
 const MethodInfo* g_transformGetPosition = nullptr;
 const MethodInfo* g_transformSetPosition = nullptr;
 const MethodInfo* g_transformGetEulerAngles = nullptr;
 const MethodInfo* g_transformSetEulerAngles = nullptr;
 const MethodInfo* g_transformSetLocalScale = nullptr;
+const MethodInfo* g_transformLookAt1 = nullptr;
 const MethodInfo* g_transformGetParent = nullptr;
 const MethodInfo* g_transformSetParent2 = nullptr;
 const MethodInfo* g_transformGetChildCount = nullptr;
@@ -35,6 +37,18 @@ const MethodInfo* g_objectFindObjectOfType1 = nullptr;
 
 const MethodInfo* g_cameraWorldToScreen1 = nullptr;
 const MethodInfo* g_cameraWorldToViewport1 = nullptr;
+
+Il2CppClass* g_cRenderer = nullptr;
+const MethodInfo* g_rendererGetMaterial = nullptr;
+const MethodInfo* g_materialSetColor1 = nullptr;
+const MethodInfo* g_materialSetColor2 = nullptr;
+const MethodInfo* g_materialEnableKeyword = nullptr;
+
+Il2CppClass* g_cLight = nullptr;
+const MethodInfo* g_lightGetColor = nullptr;
+const MethodInfo* g_lightSetColor = nullptr;
+const MethodInfo* g_lightGetIntensity = nullptr;
+const MethodInfo* g_lightSetIntensity = nullptr;
 
 Il2CppClass* g_cTmpText = nullptr;
 const MethodInfo* g_tmpSetText = nullptr;
@@ -68,11 +82,12 @@ void EnsureUnityHelpers() {
         g_componentGetGameObject = FindNonGenericMethod(cComponent, "get_gameObject", 0);
     }
     if (cGameObject) {
-        g_gameObjectGetTransform                 = FindNonGenericMethod(cGameObject, "get_transform", 0);
-        g_gameObjectSetActive                    = FindNonGenericMethod(cGameObject, "SetActive", 1);
-        g_gameObjectCreatePrimitive              = FindNonGenericMethod(cGameObject, "CreatePrimitive", 1);
-        g_gameObjectGetComponentByName           = FindNonGenericMethod(cGameObject, "GetComponent", 1);
+        g_gameObjectGetTransform                   = FindNonGenericMethod(cGameObject, "get_transform", 0);
+        g_gameObjectSetActive                      = FindNonGenericMethod(cGameObject, "SetActive", 1);
+        g_gameObjectCreatePrimitive                = FindNonGenericMethod(cGameObject, "CreatePrimitive", 1);
+        g_gameObjectGetComponentByName             = FindNonGenericMethod(cGameObject, "GetComponent", 1);
         g_gameObjectGetComponentInChildrenTypeBool = FindNonGenericMethod(cGameObject, "GetComponentInChildren", 2);
+        g_gameObjectAddComponentType               = FindNonGenericMethod(cGameObject, "AddComponent", 1);
     }
     if (cTransform) {
         g_transformGetPosition    = FindNonGenericMethod(cTransform, "get_position", 0);
@@ -80,6 +95,7 @@ void EnsureUnityHelpers() {
         g_transformGetEulerAngles = FindNonGenericMethod(cTransform, "get_eulerAngles", 0);
         g_transformSetEulerAngles = FindNonGenericMethod(cTransform, "set_eulerAngles", 1);
         g_transformSetLocalScale  = FindNonGenericMethod(cTransform, "set_localScale", 1);
+        g_transformLookAt1        = FindNonGenericMethod(cTransform, "LookAt", 1);
         g_transformGetParent      = FindNonGenericMethod(cTransform, "get_parent", 0);
         g_transformSetParent2     = FindNonGenericMethod(cTransform, "SetParent", 2);
         g_transformGetChildCount  = FindNonGenericMethod(cTransform, "get_childCount", 0);
@@ -95,6 +111,24 @@ void EnsureUnityHelpers() {
     if (cCamera) {
         g_cameraWorldToScreen1   = FindNonGenericMethod(cCamera, "WorldToScreenPoint", 1);
         g_cameraWorldToViewport1 = FindNonGenericMethod(cCamera, "WorldToViewportPoint", 1);
+    }
+
+    g_cRenderer = FindClass(coreImg, "UnityEngine", "Renderer");
+    if (g_cRenderer) {
+        g_rendererGetMaterial = FindNonGenericMethod(g_cRenderer, "get_material", 0);
+    }
+    Il2CppClass* cMaterial = FindClass(coreImg, "UnityEngine", "Material");
+    if (cMaterial) {
+        g_materialSetColor1     = FindNonGenericMethod(cMaterial, "set_color", 1);
+        g_materialSetColor2     = FindNonGenericMethod(cMaterial, "SetColor", 2);
+        g_materialEnableKeyword = FindNonGenericMethod(cMaterial, "EnableKeyword", 1);
+    }
+    g_cLight = FindClass(coreImg, "UnityEngine", "Light");
+    if (g_cLight) {
+        g_lightGetColor     = FindNonGenericMethod(g_cLight, "get_color", 0);
+        g_lightSetColor     = FindNonGenericMethod(g_cLight, "set_color", 1);
+        g_lightGetIntensity = FindNonGenericMethod(g_cLight, "get_intensity", 0);
+        g_lightSetIntensity = FindNonGenericMethod(g_cLight, "set_intensity", 1);
     }
 
     g_cTmpText = FindClass("Unity.TextMeshPro.dll", "TMPro", "TMP_Text");
@@ -491,10 +525,134 @@ void SetTransformWorldPosition(Il2CppObject* transform, const Vec3& pos, float y
     }
 }
 
+void SetTransformWorldEuler(Il2CppObject* transform, const Vec3& eulerDeg) {
+    EnsureUnityHelpers();
+    if (!transform || !g_transformSetEulerAngles || !g_transformSetEulerAngles->methodPointer) return;
+    using FnSetVec3 = void (*)(Il2CppObject*, Vec3, const MethodInfo*);
+    auto setEuler = reinterpret_cast<FnSetVec3>(g_transformSetEulerAngles->methodPointer);
+    setEuler(transform, eulerDeg, g_transformSetEulerAngles);
+}
+
+void SetTransformLocalScale(Il2CppObject* transform, const Vec3& scale) {
+    EnsureUnityHelpers();
+    if (!transform || !g_transformSetLocalScale || !g_transformSetLocalScale->methodPointer) return;
+    using FnSetVec3 = void (*)(Il2CppObject*, Vec3, const MethodInfo*);
+    auto setScale = reinterpret_cast<FnSetVec3>(g_transformSetLocalScale->methodPointer);
+    setScale(transform, scale, g_transformSetLocalScale);
+}
+
+void TransformLookAt(Il2CppObject* transform, const Vec3& worldTarget) {
+    EnsureUnityHelpers();
+    if (!transform || !g_transformLookAt1 || !g_transformLookAt1->methodPointer) return;
+    using FnLookAt = void (*)(Il2CppObject*, Vec3, const MethodInfo*);
+    auto fn = reinterpret_cast<FnLookAt>(g_transformLookAt1->methodPointer);
+    fn(transform, worldTarget, g_transformLookAt1);
+}
+
 void SetObjectWorldPosition(Il2CppObject* gameObject, const Vec3& pos, float yawDeg) {
     Il2CppObject* tf = GetGameObjectTransform(gameObject);
     if (!tf) return;
     SetTransformWorldPosition(tf, pos, yawDeg);
+}
+
+Il2CppObject* CreateColoredPrimitive(int32_t primitiveType, const char* name,
+                                     const Vec3& pos, const Vec3& eulerDeg, const Vec3& scale,
+                                     const UnityColor& color, bool emissive) {
+    EnsureUnityHelpers();
+    if (!g_gameObjectCreatePrimitive || !g_gameObjectCreatePrimitive->methodPointer) return nullptr;
+    using FnCreatePrimitive = Il2CppObject* (*)(int32_t, const MethodInfo*);
+    auto createFn = reinterpret_cast<FnCreatePrimitive>(g_gameObjectCreatePrimitive->methodPointer);
+    Il2CppObject* go = createFn(primitiveType, g_gameObjectCreatePrimitive);
+    if (!go) return nullptr;
+
+    if (name) SetObjectName(go, name);
+
+    // Strip collider so lobby props never interfere with camera or raycasts
+    if (g_gameObjectGetComponentByName && g_gameObjectGetComponentByName->methodPointer) {
+        using FnGetCompStr = Il2CppObject* (*)(Il2CppObject*, Il2CppString*, const MethodInfo*);
+        auto getComp = reinterpret_cast<FnGetCompStr>(g_gameObjectGetComponentByName->methodPointer);
+        Il2CppObject* col = getComp(go, g_api.string_new("Collider"), g_gameObjectGetComponentByName);
+        if (col) DestroyUnityObject(col);
+    }
+
+    Il2CppObject* tf = GetGameObjectTransform(go);
+    if (tf) {
+        using FnSetVec3 = void (*)(Il2CppObject*, Vec3, const MethodInfo*);
+        if (g_transformSetPosition && g_transformSetPosition->methodPointer) {
+            reinterpret_cast<FnSetVec3>(g_transformSetPosition->methodPointer)(tf, pos, g_transformSetPosition);
+        }
+        SetTransformWorldEuler(tf, eulerDeg);
+        SetTransformLocalScale(tf, scale);
+    }
+
+    // Apply stylized color & optional emission glow directly on the Renderer's Material
+    if (g_cRenderer && g_rendererGetMaterial && g_rendererGetMaterial->methodPointer) {
+        Il2CppObject* rend = GetComponentInChildrenByClass(go, g_cRenderer, true);
+        if (rend) {
+            using FnGetMat = Il2CppObject* (*)(Il2CppObject*, const MethodInfo*);
+            Il2CppObject* mat = reinterpret_cast<FnGetMat>(g_rendererGetMaterial->methodPointer)(rend, g_rendererGetMaterial);
+            if (mat) {
+                if (g_materialSetColor1 && g_materialSetColor1->methodPointer) {
+                    using FnSetCol1 = void (*)(Il2CppObject*, UnityColor, const MethodInfo*);
+                    reinterpret_cast<FnSetCol1>(g_materialSetColor1->methodPointer)(mat, color, g_materialSetColor1);
+                }
+                if (g_materialSetColor2 && g_materialSetColor2->methodPointer) {
+                    using FnSetCol2 = void (*)(Il2CppObject*, Il2CppString*, UnityColor, const MethodInfo*);
+                    auto setCol2 = reinterpret_cast<FnSetCol2>(g_materialSetColor2->methodPointer);
+                    setCol2(mat, g_api.string_new("_BaseColor"), color, g_materialSetColor2);
+                    if (emissive) {
+                        if (g_materialEnableKeyword && g_materialEnableKeyword->methodPointer) {
+                            using FnEnableKw = void (*)(Il2CppObject*, Il2CppString*, const MethodInfo*);
+                            reinterpret_cast<FnEnableKw>(g_materialEnableKeyword->methodPointer)(
+                                mat, g_api.string_new("_EMISSION"), g_materialEnableKeyword);
+                        }
+                        UnityColor glow{color.r * 2.2f, color.g * 2.2f, color.b * 2.2f, 1.0f};
+                        setCol2(mat, g_api.string_new("_EmissionColor"), glow, g_materialSetColor2);
+                    }
+                }
+            }
+        }
+    }
+    return go;
+}
+
+Il2CppObject* AddPointLightToObject(Il2CppObject* gameObject, const UnityColor& color, float intensity) {
+    EnsureUnityHelpers();
+    if (!gameObject || !g_cLight || !g_gameObjectAddComponentType || !g_gameObjectAddComponentType->methodPointer) {
+        return nullptr;
+    }
+    Il2CppObject* lightType = GetSystemTypeObject(g_cLight);
+    if (!lightType) return nullptr;
+    using FnAddComp = Il2CppObject* (*)(Il2CppObject*, Il2CppObject*, const MethodInfo*);
+    Il2CppObject* lightComp = reinterpret_cast<FnAddComp>(g_gameObjectAddComponentType->methodPointer)(
+        gameObject, lightType, g_gameObjectAddComponentType);
+    if (lightComp) {
+        SetLightColorAndIntensity(lightComp, color, intensity);
+    }
+    return lightComp;
+}
+
+bool GetLightColorAndIntensity(Il2CppObject* lightComp, UnityColor& outColor, float& outIntensity) {
+    EnsureUnityHelpers();
+    if (!lightComp || !g_lightGetColor || !g_lightGetIntensity) return false;
+    using FnGetCol = UnityColor (*)(Il2CppObject*, const MethodInfo*);
+    using FnGetInt = float (*)(Il2CppObject*, const MethodInfo*);
+    outColor = reinterpret_cast<FnGetCol>(g_lightGetColor->methodPointer)(lightComp, g_lightGetColor);
+    outIntensity = reinterpret_cast<FnGetInt>(g_lightGetIntensity->methodPointer)(lightComp, g_lightGetIntensity);
+    return true;
+}
+
+void SetLightColorAndIntensity(Il2CppObject* lightComp, const UnityColor& color, float intensity) {
+    EnsureUnityHelpers();
+    if (!lightComp) return;
+    if (g_lightSetColor && g_lightSetColor->methodPointer) {
+        using FnSetCol = void (*)(Il2CppObject*, UnityColor, const MethodInfo*);
+        reinterpret_cast<FnSetCol>(g_lightSetColor->methodPointer)(lightComp, color, g_lightSetColor);
+    }
+    if (g_lightSetIntensity && g_lightSetIntensity->methodPointer) {
+        using FnSetInt = void (*)(Il2CppObject*, float, const MethodInfo*);
+        reinterpret_cast<FnSetInt>(g_lightSetIntensity->methodPointer)(lightComp, intensity, g_lightSetIntensity);
+    }
 }
 
 Il2CppObject* CreateRemoteMarkerObject(const char* name, const Vec3& pos) {

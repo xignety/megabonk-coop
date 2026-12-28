@@ -171,12 +171,18 @@ public:
     // Hook telemetry & live game UI screen state (drives native integrated UI)
     bool il2cppReady = false;
     bool hooksInstalled = false;
-    bool inMainMenu = true;        // True while on MainMenu
-    bool inCharacterLobby = false; // True while inside Play -> CharacterMenu (prior to Map Selection)
-    bool isGamePaused = false;     // True while PauseUi is open during a run
-    bool pauseMapActive = false;   // True when player opens Pause Menu's Map tab
-    bool fullMapOpen = false;      // True when Megabonk's existing FullMap is open
+    bool inMainMenu = true;          // True while on MainMenu
+    bool in3DCampfireLobby = false;  // True while inside our 3D Megabonk Campfire Multiplayer Lobby
+    bool isGamePaused = false;       // True while PauseUi is open during a run
+    bool pauseMapActive = false;     // True when player opens Pause Menu's Map tab
+    bool fullMapOpen = false;        // True when Megabonk's existing FullMap is open
     std::string hookSummary = "Waiting for GameAssembly.dll...";
+
+    // Pending actions requested from UI (executed safely on Unity main thread in MenuCamera::Update)
+    bool requestEnterCampfireLobby = false;
+    bool requestExitCampfireLobby = false;
+    bool requestLaunchMapSelect = false;
+    int32_t requestedLocalCharacter = -1;
 
     // Projected screen coordinates for the 4 standing 3D characters in the Play Lobby
     std::array<bool, kMaxPlayers> lobbySlotVisible{};

@@ -85,9 +85,18 @@ LRESULT CALLBACK Hook_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
         const ImGuiIO& io = ImGui::GetIO();
         bool modalOpen = (g_activeModalTab.load() != static_cast<int>(CoopModalTab::None));
 
-        if (msg == WM_KEYDOWN && wParam == VK_ESCAPE && modalOpen) {
-            g_activeModalTab.store(static_cast<int>(CoopModalTab::None));
-            return 0;
+        if (msg == WM_KEYDOWN && wParam == VK_ESCAPE) {
+            if (modalOpen) {
+                g_activeModalTab.store(static_cast<int>(CoopModalTab::None));
+                return 0;
+            }
+            // Escape inside the 3D Campfire Lobby cleanly returns to Megabonk's Main Menu
+            auto& st = CoopState::Get();
+            std::lock_guard<std::mutex> lock(st.mutex);
+            if (st.in3DCampfireLobby) {
+                st.requestExitCampfireLobby = true;
+                return 0;
+            }
         }
 
         // Only capture mouse when hovering our inline Lobby bar or an opened native sub-panel

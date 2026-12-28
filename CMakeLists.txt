@@ -68,6 +68,7 @@ add_library(megabonk_coop SHARED
     mod/src/core/logger.cpp
     mod/src/core/config.cpp
     mod/src/game/il2cpp_api.cpp
+    mod/src/game/campfire_lobby.cpp
     mod/src/game/megabonk_hooks.cpp
     mod/src/game/coop_challenges.cpp
     mod/src/net/p2p_discovery.cpp
