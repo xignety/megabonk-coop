@@ -459,8 +459,9 @@ void ApplyLivePoseAnimation(const LobbyRuntimeRefs& refs, Il2CppObject* renderer
     if (refs.fPlayerRendererTorso) {
         void* torsoPtr = nullptr;
         if (il2cpp::ReadPtrField(rendererComp, refs.fPlayerRendererTorso, &torsoPtr) && torsoPtr) {
-            il2cpp::SetTransformWorldEuler(static_cast<Il2CppObject*>(torsoPtr),
-                                           Vec3{pitchLean, slotYaw + yawSway, 0.0f});
+            if (Il2CppObject* torsoTf = il2cpp::GetComponentTransform(static_cast<Il2CppObject*>(torsoPtr))) {
+                il2cpp::SetTransformWorldEuler(torsoTf, Vec3{pitchLean, slotYaw + yawSway, 0.0f});
+            }
         }
     }
 

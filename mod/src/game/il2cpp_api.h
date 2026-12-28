@@ -30,11 +30,12 @@ struct MethodInfo {
 };
 
 enum Il2CppTypeEnum : int {
-    IL2CPP_TYPE_BOOLEAN = 0x02,
-    IL2CPP_TYPE_I4      = 0x08,
-    IL2CPP_TYPE_U4      = 0x09,
-    IL2CPP_TYPE_R4      = 0x0C,
-    IL2CPP_TYPE_R8      = 0x0D
+    IL2CPP_TYPE_BOOLEAN   = 0x02,
+    IL2CPP_TYPE_I4        = 0x08,
+    IL2CPP_TYPE_U4        = 0x09,
+    IL2CPP_TYPE_R4        = 0x0C,
+    IL2CPP_TYPE_R8        = 0x0D,
+    IL2CPP_TYPE_VALUETYPE = 0x11
 };
 
 struct UnityColor {

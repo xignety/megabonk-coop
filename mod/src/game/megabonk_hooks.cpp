@@ -52,6 +52,7 @@ Il2CppClass* c_MenuVisuals      = nullptr;
 Il2CppClass* c_CharacterDisplay  = nullptr;
 Il2CppClass* c_CharacterMenu     = nullptr;
 Il2CppClass* c_MyButtonCharacter = nullptr;
+Il2CppClass* c_CharacterData     = nullptr;
 
 // --- Resolved Megabonk fields ---
 Il2CppFieldInfo* f_MyPlayer_inventory          = nullptr;
@@ -91,7 +92,6 @@ Il2CppFieldInfo* f_PauseUi_main                = nullptr;
 Il2CppFieldInfo* f_CharDisplay_playerRenderer  = nullptr;
 Il2CppFieldInfo* f_CharMenu_gridParent         = nullptr;
 Il2CppFieldInfo* f_MyBtnChar_characterData     = nullptr;
-Il2CppFieldInfo* f_MyBtnChar_data              = nullptr;
 Il2CppFieldInfo* f_CharData_eCharacter         = nullptr;
 Il2CppFieldInfo* f_PlayerRenderer_torso        = nullptr;
 Il2CppFieldInfo* f_DataManager_Instance        = nullptr;
@@ -147,7 +147,6 @@ FnVoidSelf    orig_CharDisplay_OnDestroy  = nullptr;
 FnVoidSelf    orig_FullMap_Update         = nullptr;
 FnVoidSelf    orig_FullMap_OnDestroy      = nullptr;
 FnVoidSelf    orig_Button_Press           = nullptr;
-FnVoidSelf    orig_MyBtnChar_OnClick      = nullptr;
 
 // Anti-recursion guards (Unity main thread only)
 thread_local bool g_applyingRemoteXp   = false;
@@ -397,17 +396,25 @@ void DrainPendingRemoteGrantsOnMainThread(Il2CppObject* invObj, Il2CppObject* it
 // =========================================================================
 
 bool TrySelectCharacterFromButton(Il2CppObject* myBtnCharObj) {
-    if (!myBtnCharObj || !f_CharData_eCharacter) return false;
-    void* cdPtr = nullptr;
-    if (f_MyBtnChar_characterData) {
-        il2cpp::ReadPtrField(myBtnCharObj, f_MyBtnChar_characterData, &cdPtr);
+    if (!myBtnCharObj || !c_MyButtonCharacter || !c_CharacterData ||
+        !f_MyBtnChar_characterData || !f_CharData_eCharacter) {
+        return false;
     }
-    if (!cdPtr && f_MyBtnChar_data) {
-        il2cpp::ReadPtrField(myBtnCharObj, f_MyBtnChar_data, &cdPtr);
+    auto& api = il2cpp::GetApi();
+    if (!api.object_get_class || api.object_get_class(myBtnCharObj) != c_MyButtonCharacter) {
+        return false;
     }
-    if (!cdPtr) return false;
 
-    int32_t eChar = il2cpp::ReadIntField(static_cast<Il2CppObject*>(cdPtr), f_CharData_eCharacter, 0);
+    void* cdPtr = nullptr;
+    if (!il2cpp::ReadPtrField(myBtnCharObj, f_MyBtnChar_characterData, &cdPtr) || !cdPtr) {
+        return false;
+    }
+    auto* cdObj = static_cast<Il2CppObject*>(cdPtr);
+    if (api.object_get_class(cdObj) != c_CharacterData) {
+        return false;
+    }
+
+    int32_t eChar = il2cpp::ReadIntField(cdObj, f_CharData_eCharacter, 0);
     auto& st = CoopState::Get();
     std::lock_guard<std::mutex> lock(st.mutex);
     st.requestedLocalCharacter = eChar;
@@ -445,23 +452,6 @@ void Hook_Button_Press(Il2CppObject* self, const MethodInfo* method) {
     }
     if (orig_Button_Press) {
         orig_Button_Press(self, method);
-    }
-}
-
-void Hook_MyBtnChar_OnClick(Il2CppObject* self, const MethodInfo* method) {
-    bool inCampfire = false;
-    {
-        auto& st = CoopState::Get();
-        std::lock_guard<std::mutex> lock(st.mutex);
-        inCampfire = st.in3DCampfireLobby;
-    }
-
-    if (inCampfire && TrySelectCharacterFromButton(self)) {
-        return; // Handled directly inside the 3D Campfire Lobby!
-    }
-
-    if (orig_MyBtnChar_OnClick) {
-        orig_MyBtnChar_OnClick(self, method);
     }
 }
 
@@ -940,6 +930,13 @@ bool HookMethod(const MethodInfo* m, void* detour, Fn& origOut, const char* labe
         log::Warn("Skipping hook %s (method not found)", label);
         return false;
     }
+    // Never hook empty/shared IL2CPP stub methods (`ret` = 0xC3 or `ret 0` = 0xC2 0x00 0x00),
+    // which IL2CPP deduplicates across many unrelated classes!
+    const auto* code = reinterpret_cast<const uint8_t*>(m->methodPointer);
+    if (code[0] == 0xC3 || (code[0] == 0xC2 && code[1] == 0x00 && code[2] == 0x00)) {
+        log::Warn("Skipping hook %s @ %p (empty shared IL2CPP stub)", label, m->methodPointer);
+        return false;
+    }
     MH_STATUS s = MH_CreateHook(m->methodPointer, detour, reinterpret_cast<void**>(&origOut));
     if (s != MH_OK) {
         log::Error("MH_CreateHook failed for %s: %d", label, static_cast<int>(s));
@@ -1060,9 +1057,9 @@ bool InstallGameHooks() {
         m_CharMenu_TryInit    = il2cpp::FindMethod(c_CharacterMenu, "TryInit", 0);
     }
     c_MyButtonCharacter = cMyBtnChar;
+    c_CharacterData     = cCharData;
     if (cMyBtnChar) {
         f_MyBtnChar_characterData = il2cpp::FindField(cMyBtnChar, "characterData");
-        f_MyBtnChar_data          = il2cpp::FindField(cMyBtnChar, "data");
     }
     if (cCharData)  f_CharData_eCharacter     = il2cpp::FindField(cCharData, "eCharacter");
     if (c_CharacterDisplay) {
@@ -1090,7 +1087,15 @@ bool InstallGameHooks() {
     if (c_PlayerRenderer) {
         f_PlayerRenderer_torso   = il2cpp::FindField(c_PlayerRenderer, "torso");
         m_PlayerRenderer_SetChar = il2cpp::FindMethod(c_PlayerRenderer, "SetCharacter", 3);
-        m_PlayerRenderer_SetRim  = il2cpp::FindMethod(c_PlayerRenderer, "SetRim", 2);
+        const MethodInfo* rimM   = il2cpp::FindMethod(c_PlayerRenderer, "SetRim", 2);
+        if (rimM && api.method_get_param && api.type_get_type) {
+            const il2cpp::Il2CppType* p0 = api.method_get_param(rimM, 0);
+            const il2cpp::Il2CppType* p1 = api.method_get_param(rimM, 1);
+            if (p0 && p1 && api.type_get_type(p0) == il2cpp::IL2CPP_TYPE_VALUETYPE &&
+                api.type_get_type(p1) == il2cpp::IL2CPP_TYPE_R4) {
+                m_PlayerRenderer_SetRim = rimM;
+            }
+        }
     }
 
     int installed = 0;
@@ -1099,11 +1104,6 @@ bool InstallGameHooks() {
         installed += HookMethod(il2cpp::FindNonGenericMethod(c_UnityButton, "Press", 0),
                                 reinterpret_cast<void*>(&Hook_Button_Press),
                                 orig_Button_Press, "UnityEngine.UI.Button::Press") ? 1 : 0;
-    }
-    if (cMyBtnChar) {
-        installed += HookMethod(il2cpp::FindMethod(cMyBtnChar, "OnClick", 0),
-                                reinterpret_cast<void*>(&Hook_MyBtnChar_OnClick),
-                                orig_MyBtnChar_OnClick, "MyButtonCharacter::OnClick") ? 1 : 0;
     }
 
     installed += HookMethod(il2cpp::FindMethod(cMyPlayer, "Update", 0),
