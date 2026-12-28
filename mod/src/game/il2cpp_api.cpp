@@ -1,6 +1,7 @@
 #include "game/il2cpp_api.h"
 #include "core/logger.h"
 
+#include <cmath>
 #include <cstring>
 
 namespace mbcoop::il2cpp {
@@ -14,16 +15,15 @@ const MethodInfo* g_componentGetGameObject = nullptr;
 const MethodInfo* g_gameObjectGetTransform = nullptr;
 const MethodInfo* g_gameObjectSetActive = nullptr;
 const MethodInfo* g_gameObjectCreatePrimitive = nullptr;
-const MethodInfo* g_gameObjectGetComponentByName = nullptr;
 const MethodInfo* g_gameObjectGetComponentInChildrenTypeBool = nullptr;
 const MethodInfo* g_gameObjectAddComponentType = nullptr;
+Il2CppClass* g_cCollider = nullptr;
 
 const MethodInfo* g_transformGetPosition = nullptr;
 const MethodInfo* g_transformSetPosition = nullptr;
 const MethodInfo* g_transformGetEulerAngles = nullptr;
 const MethodInfo* g_transformSetEulerAngles = nullptr;
 const MethodInfo* g_transformSetLocalScale = nullptr;
-const MethodInfo* g_transformLookAt1 = nullptr;
 const MethodInfo* g_transformGetParent = nullptr;
 const MethodInfo* g_transformSetParent2 = nullptr;
 const MethodInfo* g_transformGetChildCount = nullptr;
@@ -85,17 +85,16 @@ void EnsureUnityHelpers() {
         g_gameObjectGetTransform                   = FindNonGenericMethod(cGameObject, "get_transform", 0);
         g_gameObjectSetActive                      = FindNonGenericMethod(cGameObject, "SetActive", 1);
         g_gameObjectCreatePrimitive                = FindNonGenericMethod(cGameObject, "CreatePrimitive", 1);
-        g_gameObjectGetComponentByName             = FindNonGenericMethod(cGameObject, "GetComponent", 1);
         g_gameObjectGetComponentInChildrenTypeBool = FindNonGenericMethod(cGameObject, "GetComponentInChildren", 2);
         g_gameObjectAddComponentType               = FindNonGenericMethod(cGameObject, "AddComponent", 1);
     }
+    g_cCollider = FindClass("UnityEngine.PhysicsModule.dll", "UnityEngine", "Collider");
     if (cTransform) {
         g_transformGetPosition    = FindNonGenericMethod(cTransform, "get_position", 0);
         g_transformSetPosition    = FindNonGenericMethod(cTransform, "set_position", 1);
         g_transformGetEulerAngles = FindNonGenericMethod(cTransform, "get_eulerAngles", 0);
         g_transformSetEulerAngles = FindNonGenericMethod(cTransform, "set_eulerAngles", 1);
         g_transformSetLocalScale  = FindNonGenericMethod(cTransform, "set_localScale", 1);
-        g_transformLookAt1        = FindNonGenericMethod(cTransform, "LookAt", 1);
         g_transformGetParent      = FindNonGenericMethod(cTransform, "get_parent", 0);
         g_transformSetParent2     = FindNonGenericMethod(cTransform, "SetParent", 2);
         g_transformGetChildCount  = FindNonGenericMethod(cTransform, "get_childCount", 0);
@@ -120,8 +119,18 @@ void EnsureUnityHelpers() {
     Il2CppClass* cMaterial = FindClass(coreImg, "UnityEngine", "Material");
     if (cMaterial) {
         g_materialSetColor1     = FindNonGenericMethod(cMaterial, "set_color", 1);
-        g_materialSetColor2     = FindNonGenericMethod(cMaterial, "SetColor", 2);
         g_materialEnableKeyword = FindNonGenericMethod(cMaterial, "EnableKeyword", 1);
+        // Explicitly select Material.SetColor(string name, Color value) (param 0 == IL2CPP_TYPE_STRING = 0x0E)
+        void* iter = nullptr;
+        while (const MethodInfo* m = g_api.class_get_methods(cMaterial, &iter)) {
+            if (!m->name || std::strcmp(m->name, "SetColor") != 0) continue;
+            if (g_api.method_get_param_count(m) != 2 || !m->methodPointer) continue;
+            const Il2CppType* p0 = g_api.method_get_param(m, 0);
+            if (p0 && g_api.type_get_type(p0) == 0x0E) {
+                g_materialSetColor2 = m;
+                break;
+            }
+        }
     }
     g_cLight = FindClass(coreImg, "UnityEngine", "Light");
     if (g_cLight) {
@@ -543,10 +552,21 @@ void SetTransformLocalScale(Il2CppObject* transform, const Vec3& scale) {
 
 void TransformLookAt(Il2CppObject* transform, const Vec3& worldTarget) {
     EnsureUnityHelpers();
-    if (!transform || !g_transformLookAt1 || !g_transformLookAt1->methodPointer) return;
-    using FnLookAt = void (*)(Il2CppObject*, Vec3, const MethodInfo*);
-    auto fn = reinterpret_cast<FnLookAt>(g_transformLookAt1->methodPointer);
-    fn(transform, worldTarget, g_transformLookAt1);
+    if (!transform) return;
+    Vec3 curPos{};
+    float curYaw = 0.0f;
+    if (!GetTransformWorldPosition(transform, curPos, curYaw)) return;
+
+    float dx = worldTarget.x - curPos.x;
+    float dy = worldTarget.y - curPos.y;
+    float dz = worldTarget.z - curPos.z;
+    float horiz = std::sqrt(dx * dx + dz * dz);
+    if (horiz < 0.0001f) return;
+
+    constexpr float kRadToDeg = 57.2957795f;
+    float yawDeg = std::atan2(dx, dz) * kRadToDeg;
+    float pitchDeg = -std::atan2(dy, horiz) * kRadToDeg;
+    SetTransformWorldEuler(transform, Vec3{pitchDeg, yawDeg, 0.0f});
 }
 
 void SetObjectWorldPosition(Il2CppObject* gameObject, const Vec3& pos, float yawDeg) {
@@ -567,11 +587,9 @@ Il2CppObject* CreateColoredPrimitive(int32_t primitiveType, const char* name,
 
     if (name) SetObjectName(go, name);
 
-    // Strip collider so lobby props never interfere with camera or raycasts
-    if (g_gameObjectGetComponentByName && g_gameObjectGetComponentByName->methodPointer) {
-        using FnGetCompStr = Il2CppObject* (*)(Il2CppObject*, Il2CppString*, const MethodInfo*);
-        auto getComp = reinterpret_cast<FnGetCompStr>(g_gameObjectGetComponentByName->methodPointer);
-        Il2CppObject* col = getComp(go, g_api.string_new("Collider"), g_gameObjectGetComponentByName);
+    // Strip collider safely using UnityEngine.Collider's real System.Type*
+    if (g_cCollider) {
+        Il2CppObject* col = GetComponentInChildrenByClass(go, g_cCollider, true);
         if (col) DestroyUnityObject(col);
     }
 
@@ -667,11 +685,9 @@ Il2CppObject* CreateRemoteMarkerObject(const char* name, const Vec3& pos) {
 
     SetObjectName(go, name ? name : "MBCoop_RemoteAvatar");
 
-    // Remove Collider so remote avatars never block bullets or movement
-    if (g_gameObjectGetComponentByName && g_gameObjectGetComponentByName->methodPointer) {
-        using FnGetCompStr = Il2CppObject* (*)(Il2CppObject*, Il2CppString*, const MethodInfo*);
-        auto getComp = reinterpret_cast<FnGetCompStr>(g_gameObjectGetComponentByName->methodPointer);
-        Il2CppObject* col = getComp(go, g_api.string_new("Collider"), g_gameObjectGetComponentByName);
+    // Remove Collider safely using UnityEngine.Collider's real System.Type*
+    if (g_cCollider) {
+        Il2CppObject* col = GetComponentInChildrenByClass(go, g_cCollider, true);
         if (col) DestroyUnityObject(col);
     }
 

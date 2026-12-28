@@ -988,7 +988,22 @@ bool InstallGameHooks() {
     if (cPauseUi) f_PauseUi_main = il2cpp::FindField(cPauseUi, "main");
     if (c_CharacterDisplay) {
         f_CharDisplay_playerRenderer = il2cpp::FindField(c_CharacterDisplay, "playerRenderer");
-        m_CharDisplay_OnCharSelData  = il2cpp::FindMethod(c_CharacterDisplay, "OnCharacterSelected", 1);
+        // Explicitly pick OnCharacterSelected(CharacterData) over OnCharacterSelected(MyButtonCharacter)
+        Il2CppClass* cCharData = il2cpp::FindClass(asmName, "", "CharacterData");
+        const il2cpp::Il2CppType* wantType = (cCharData && api.class_get_type) ? api.class_get_type(cCharData) : nullptr;
+        void* iter = nullptr;
+        while (const MethodInfo* m = api.class_get_methods(c_CharacterDisplay, &iter)) {
+            if (!m->name || std::strcmp(m->name, "OnCharacterSelected") != 0) continue;
+            if (api.method_get_param_count(m) != 1 || !m->methodPointer) continue;
+            const il2cpp::Il2CppType* p0 = api.method_get_param(m, 0);
+            if (!wantType || (p0 && p0 == wantType)) {
+                m_CharDisplay_OnCharSelData = m;
+                break;
+            }
+        }
+        if (!m_CharDisplay_OnCharSelData) {
+            m_CharDisplay_OnCharSelData = il2cpp::FindMethod(c_CharacterDisplay, "OnCharacterSelected", 1);
+        }
     }
     if (cDataMgr) {
         f_DataManager_Instance     = il2cpp::FindField(cDataMgr, "Instance");
