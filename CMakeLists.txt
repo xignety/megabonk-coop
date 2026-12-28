@@ -25,6 +25,18 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(minhook)
 
+add_library(minhook_static STATIC
+    ${minhook_SOURCE_DIR}/src/buffer.c
+    ${minhook_SOURCE_DIR}/src/hook.c
+    ${minhook_SOURCE_DIR}/src/trampoline.c
+    ${minhook_SOURCE_DIR}/src/hde/hde64.c
+)
+target_include_directories(minhook_static
+    PUBLIC  ${minhook_SOURCE_DIR}/include
+    PRIVATE ${minhook_SOURCE_DIR}/src ${minhook_SOURCE_DIR}/src/hde
+)
+target_compile_definitions(minhook_static PRIVATE WIN32_LEAN_AND_MEAN)
+
 # 2. Dear ImGui (in-game P2P lobby menu, party HUD, live friend map, challenges UI)
 FetchContent_Declare(
     imgui
@@ -89,7 +101,7 @@ if(MSVC)
 endif()
 
 target_link_libraries(megabonk_coop PRIVATE
-    minhook
+    minhook_static
     imgui_static
     ws2_32
     d3d11
